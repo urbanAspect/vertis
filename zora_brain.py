@@ -187,6 +187,26 @@ def _default_gemini_call(api_key: str, model: str, payload: dict[str, Any]) -> d
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _sanitize_history(history: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Keep only clean conversational text turns so tool-call turns never orphan."""
+    clean: list[dict[str, Any]] = []
+    for turn in (history or []):
+        role = turn.get("role")
+        if role not in ("user", "model"):
+            continue
+        text_parts = [
+            {"text": str(p["text"])}
+            for p in (turn.get("parts") or [])
+            if isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"].strip()
+        ]
+        if text_parts:
+            if clean and clean[-1]["role"] == role:
+                clean[-1]["parts"].extend(text_parts)
+            else:
+                clean.append({"role": role, "parts": text_parts})
+    return clean[-8:]
+
+
 def ask_zora(
     db: vertis.Database,
     vault: vertis.Vault,
@@ -207,7 +227,8 @@ def ask_zora(
     call_fn = llm_caller or _default_gemini_call
 
     system_prompt = build_system_context(db, vault, weather_summary=weather_summary)
-    contents: list[dict[str, Any]] = list(history or [])
+    sanitized_history = _sanitize_history(history)
+    contents: list[dict[str, Any]] = list(sanitized_history)
 
     user_parts: list[dict[str, Any]] = []
     if audio_bytes is not None:
@@ -256,6 +277,17 @@ def ask_zora(
                         last_err = RuntimeError(f"Gemini error ({cand_model}): {inner_e}")
                         continue
                 last_err = RuntimeError(f"Gemini HTTP {e.code} ({cand_model}): {body[:200]}")
+                if e.code == 400 and sanitized_history:
+                    # Drop stale history and retry once cleanly from the current user turn
+                    contents = contents[len(sanitized_history):]
+                    sanitized_history = []
+                    payload["contents"] = contents
+                    try:
+                        resp = call_fn(key, cand_model, payload)
+                        break
+                    except Exception as inner_e:
+                        last_err = RuntimeError(f"Gemini HTTP 400 recovery error ({cand_model}): {inner_e}")
+                        continue
                 if e.code in (404, 408, 429, 500, 502, 503, 504):
                     continue
                 raise last_err
@@ -298,10 +330,5 @@ def ask_zora(
 
     if not final_text:
         final_text = "Done. Check your schedule."
-    # Keep rolling history lightweight (strip raw inline audio bytes from stored turns)
-    clean_hist: list[dict[str, Any]] = []
-    for turn in contents[-10:]:
-        cleaned_parts = [p for p in turn.get("parts", []) if "inline_data" not in p]
-        if cleaned_parts:
-            clean_hist.append({"role": turn["role"], "parts": cleaned_parts})
-    return final_text, clean_hist
+    # Only persist clean user/model text turns; never persist tool call/response turns
+    return final_text, _sanitize_history(contents)

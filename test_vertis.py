@@ -763,6 +763,40 @@ class VertisTests(unittest.TestCase):
         notes = self.vault.scan_all()
         self.assertTrue(any(n["path"] == "projects/demo.md" for n in notes))
 
+    def test_zora_brain_history_never_leaks_orphan_function_response(self):
+        seen = []
+
+        def fake_llm(_api_key, _model, payload):
+            seen.append(payload["contents"])
+            return {
+                "candidates": [
+                    {"content": {"role": "model", "parts": [{"text": "Updated cleanly."}]}}
+                ]
+            }
+
+        corrupted_hist = [
+            {
+                "role": "user",
+                "parts": [{"functionResponse": {"name": "apply_schedule", "response": {"result": {}}}}],
+            },
+            {"role": "model", "parts": [{"functionCall": {"name": "apply_schedule", "args": {}}}]},
+            {"role": "user", "parts": [{"text": "earlier message"}]},
+            {"role": "model", "parts": [{"text": "earlier reply"}]},
+        ]
+        reply, next_hist = zora_brain.ask_zora(
+            self.db,
+            self.vault,
+            user_text="remove reading",
+            history=corrupted_hist,
+            api_key="test-key",
+            llm_caller=fake_llm,
+        )
+        self.assertEqual(reply, "Updated cleanly.")
+        sent_parts = [p for turn in seen[0] for p in turn.get("parts", [])]
+        self.assertFalse(any("functionResponse" in p or "functionCall" in p for p in sent_parts))
+        saved_parts = [p for turn in next_hist for p in turn.get("parts", [])]
+        self.assertFalse(any("functionResponse" in p or "functionCall" in p for p in saved_parts))
+
 
 if __name__ == "__main__":
     unittest.main()
