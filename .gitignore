@@ -1,0 +1,7 @@
+.env
+data/
+vault/
+__pycache__/
+target/
+inbox/
+*.pyc

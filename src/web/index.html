@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prometheus · Zora</title>
+  <style>
+    :root {
+      --bg: #0d1017;
+      --card: #151a24;
+      --border: #252c3b;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #f59e0b;
+      --green: #22c55e;
+      --red: #ef4444;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 18px; flex-wrap: wrap; gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.45rem; letter-spacing: 0.03em; display: flex; align-items: center; gap: 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .date { color: var(--muted); font-size: 0.9rem; }
+
+    .timer-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 18px; flex-wrap: wrap;
+    }
+    .timer-bar.running { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); }
+    .timer-clock { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.4rem; font-weight: 700; color: var(--accent); }
+    .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+
+    .pillars { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pill {
+      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: transparent; color: var(--text); cursor: pointer; font-size: 0.85rem;
+      transition: all 0.15s;
+    }
+    .pill.hit { background: rgba(34, 197, 94, 0.16); border-color: var(--green); color: #86efac; }
+    .sleep-box { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 0.85rem; color: var(--muted); }
+    .sleep-box input {
+      width: 64px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 0.85rem;
+    }
+    .sleep-ok { border-color: var(--green) !important; color: #86efac !important; }
+
+    .quick-add { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    input, select, button {
+      font-family: inherit; font-size: 0.88rem; border-radius: 8px;
+    }
+    input[type="text"], input[type="number"], select {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px;
+    }
+    .quick-add input[type="text"] { flex: 1; min-width: 180px; }
+    button {
+      background: var(--accent); color: #111; border: none; padding: 8px 14px;
+      font-weight: 600; cursor: pointer;
+    }
+    button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 500; padding: 5px 10px; }
+    button.danger { background: var(--red); color: #fff; }
+    button:hover { opacity: 0.9; }
+
+    .task {
+      display: flex; align-items: center; gap: 10px; padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .task:last-child { border-bottom: none; }
+    .task.done { opacity: 0.5; text-decoration: line-through; }
+    .task-main { flex: 1; min-width: 0; }
+    .task-title { font-weight: 500; }
+    .task-meta { font-size: 0.78rem; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+    .badge {
+      padding: 1px 7px; border-radius: 6px; font-size: 0.72rem; border: 1px solid var(--border);
+      text-transform: uppercase;
+    }
+    .p1 { border-color: var(--red); color: #fca5a5; }
+    .p2 { border-color: var(--accent); color: #fcd34d; }
+
+    .log-row { display: flex; justify-content: space-between; font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .log-row:last-child { border-bottom: none; }
+    .note-hit { padding: 8px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .note-hit:hover { background: rgba(255,255,255,0.03); }
+    .note-viewer {
+      margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.82rem; max-height: 320px; overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1><span class="dot"></span> PROMETHEUS <span style="font-weight:400;color:var(--muted);font-size:0.9rem;">× Zora</span></h1>
+      <div class="date" id="today-date"></div>
+    </header>
+
+    <div class="timer-bar" id="timer-bar">
+      <div>
+        <div style="font-size:0.75rem;text-transform:uppercase;color:var(--muted);">Active Timer</div>
+        <div id="timer-label" style="font-weight:600;">No timer running</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div class="timer-clock" id="timer-clock">00:00</div>
+        <button class="danger" id="stop-btn" style="display:none;" onclick="stopTimer()">Stop</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Five Daily Pillars &amp; Sleep Baseline (7h+)</h2>
+      <div class="pillars" id="pillars-bar">
+        <button class="pill" data-pillar="money" onclick="togglePillar('money')">Money</button>
+        <button class="pill" data-pillar="body" onclick="togglePillar('body')">Body</button>
+        <button class="pill" data-pillar="soul" onclick="togglePillar('soul')">Soul</button>
+        <button class="pill" data-pillar="knowledge" onclick="togglePillar('knowledge')">Knowledge</button>
+        <button class="pill" data-pillar="network" onclick="togglePillar('network')">Network</button>
+        <label class="sleep-box">
+          Sleep (h):
+          <input type="number" step="0.5" min="0" max="16" id="sleep-input" onchange="saveSleep()" />
+        </label>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>Today's Priorities</h2>
+          <form class="quick-add" onsubmit="addTask(event)">
+            <input type="text" id="new-title" placeholder="Quick capture task..." required />
+            <select id="new-priority">
+              <option value="1">P1</option>
+              <option value="2" selected>P2</option>
+              <option value="3">P3</option>
+              <option value="4">P4</option>
+            </select>
+            <select id="new-pillar">
+              <option value="">Pillar</option>
+              <option value="money">Money</option>
+              <option value="body">Body</option>
+              <option value="soul">Soul</option>
+              <option value="knowledge">Knowledge</option>
+              <option value="network">Network</option>
+              <option value="admin">Admin</option>
+            </select>
+            <input type="number" id="new-budget" placeholder="Min" style="width:70px;" min="5" max="480" />
+            <button type="submit">Add</button>
+          </form>
+          <div id="task-list"></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>Today's Time Log</h2>
+          <div id="time-logs"></div>
+        </div>
+
+        <div class="card">
+          <h2>Knowledge Vault Search (FTS5)</h2>
+          <input type="text" id="search-input" placeholder="Search notes..." style="width:100%;margin-bottom:8px;" oninput="searchNotes()" />
+          <div id="note-results"></div>
+          <div id="note-viewer" class="note-viewer" style="display:none;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let state = null;
+    let tickInterval = null;
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      return res.json();
+    }
+
+    async function refresh() {
+      state = await api('/api/today');
+      document.getElementById('today-date').textContent = state.date;
+      renderTimer();
+      renderPillars();
+      renderTasks();
+      renderLogs();
+    }
+
+    function renderTimer() {
+      const bar = document.getElementById('timer-bar');
+      const label = document.getElementById('timer-label');
+      const clock = document.getElementById('timer-clock');
+      const stopBtn = document.getElementById('stop-btn');
+      if (tickInterval) clearInterval(tickInterval);
+
+      if (state.active_timer) {
+        bar.classList.add('running');
+        label.textContent = state.active_timer.label + (state.active_timer.pillar ? ` [${state.active_timer.pillar}]` : '');
+        stopBtn.style.display = 'inline-block';
+        const startMs = Date.parse(state.active_timer.started_at);
+        const updateClock = () => {
+          const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+          const m = String(Math.floor(sec / 60)).padStart(2, '0');
+          const s = String(sec % 60).padStart(2, '0');
+          clock.textContent = `${m}:${s}`;
+        };
+        updateClock();
+        tickInterval = setInterval(updateClock, 1000);
+      } else {
+        bar.classList.remove('running');
+        label.textContent = 'No timer running — pick a task to start';
+        clock.textContent = '00:00';
+        stopBtn.style.display = 'none';
+      }
+    }
+
+    function renderPillars() {
+      const p = state.checkin.pillars || {};
+      document.querySelectorAll('.pill[data-pillar]').forEach(btn => {
+        const key = btn.dataset.pillar;
+        btn.classList.toggle('hit', !!p[key]);
+      });
+      const sleepEl = document.getElementById('sleep-input');
+      sleepEl.value = state.checkin.sleep_hours ?? '';
+      sleepEl.classList.toggle('sleep-ok', (state.checkin.sleep_hours || 0) >= 7);
+    }
+
+    function renderTasks() {
+      const el = document.getElementById('task-list');
+      if (!state.tasks.length) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.88rem;">No tasks yet.</div>';
+        return;
+      }
+      el.innerHTML = state.tasks.map(t => `
+        <div class="task ${t.status === 'done' ? 'done' : ''}">
+          <input type="checkbox" ${t.status === 'done' ? 'checked' : ''} onchange="toggleTask(${t.id}, '${t.status}')" />
+          <div class="task-main">
+            <div class="task-title">${escapeHtml(t.title)}</div>
+            <div class="task-meta">
+              <span class="badge p${t.priority}">P${t.priority}</span>
+              ${t.pillar ? `<span class="badge">${escapeHtml(t.pillar)}</span>` : ''}
+              ${t.time_budget_min ? `<span>⏱ ${t.time_budget_min}m box</span>` : ''}
+              ${t.project_slug ? `<span>#${escapeHtml(t.project_slug)}</span>` : ''}
+            </div>
+          </div>
+          ${t.status !== 'done' ? `<button class="ghost" onclick="startTaskTimer(${t.id})">▶ Start</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function renderLogs() {
+      const el = document.getElementById('time-logs');
+      if (!state.today_logs.length) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.85rem;">Nothing logged today yet.</div>';
+        return;
+      }
+      el.innerHTML = state.today_logs.map(l => {
+        const mins = l.duration_sec != null ? Math.max(1, Math.round(l.duration_sec / 60)) + 'm' : 'running';
+        return `<div class="log-row"><span>${escapeHtml(l.label)}</span><span style="color:var(--muted)">${mins}</span></div>`;
+      }).join('');
+    }
+
+    async function addTask(e) {
+      e.preventDefault();
+      const title = document.getElementById('new-title').value.trim();
+      const priority = parseInt(document.getElementById('new-priority').value, 10);
+      const pillar = document.getElementById('new-pillar').value || null;
+      const budgetVal = document.getElementById('new-budget').value;
+      const time_budget_min = budgetVal ? parseInt(budgetVal, 10) : null;
+      await api('/api/tasks', { method: 'POST', body: JSON.stringify({ title, priority, pillar, time_budget_min }) });
+      document.getElementById('new-title').value = '';
+      document.getElementById('new-budget').value = '';
+      refresh();
+    }
+
+    async function toggleTask(id, currentStatus) {
+      if (currentStatus === 'done') {
+        await api(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'todo' }) });
+      } else {
+        await api(`/api/tasks/${id}/complete`, { method: 'POST' });
+      }
+      refresh();
+    }
+
+    async function startTaskTimer(taskId) {
+      await api('/api/timer/start', { method: 'POST', body: JSON.stringify({ task_id: taskId }) });
+      refresh();
+    }
+
+    async function stopTimer() {
+      await api('/api/timer/stop', { method: 'POST', body: JSON.stringify({}) });
+      refresh();
+    }
+
+    async function togglePillar(key) {
+      const current = !!(state.checkin.pillars && state.checkin.pillars[key]);
+      await api('/api/checkin', { method: 'POST', body: JSON.stringify({ pillars: { [key]: !current } }) });
+      refresh();
+    }
+
+    async function saveSleep() {
+      const val = parseFloat(document.getElementById('sleep-input').value);
+      if (!isNaN(val)) {
+        await api('/api/checkin', { method: 'POST', body: JSON.stringify({ sleep_hours: val }) });
+        refresh();
+      }
+    }
+
+    async function searchNotes() {
+      const q = document.getElementById('search-input').value;
+      const hits = await api('/api/notes/search?q=' + encodeURIComponent(q));
+      const el = document.getElementById('note-results');
+      el.innerHTML = hits.map(h => `
+        <div class="note-hit" onclick="openNote('${encodeURIComponent(h.path)}')">
+          <div style="font-weight:600;font-size:0.88rem;">${escapeHtml(h.title)}</div>
+          <div style="font-size:0.75rem;color:var(--muted);">${escapeHtml(h.path)}</div>
+        </div>
+      `).join('');
+    }
+
+    async function openNote(encodedPath) {
+      const note = await api('/api/notes/' + decodeURIComponent(encodedPath));
+      const viewer = document.getElementById('note-viewer');
+      viewer.style.display = 'block';
+      viewer.textContent = note.body;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    refresh();
+    searchNotes();
+  </script>
+</body>
+</html>
