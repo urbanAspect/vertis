@@ -634,11 +634,24 @@ class Database:
 
     def get_today(self) -> dict[str, Any]:
         today = local_today_str()
+        now = datetime.now(timezone.utc)
+
+        def _local_hhmm(iso_s: str | None) -> str | None:
+            if not iso_s:
+                return None
+            try:
+                return datetime.fromisoformat(iso_s.replace("Z", "+00:00")).astimezone().strftime("%H:%M")
+            except Exception:
+                return None
+
         with self._lock:
             active_row = self.conn.execute(
                 "SELECT * FROM time_logs WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1"
             ).fetchone()
             active_timer = dict(active_row) if active_row else None
+            if active_timer:
+                active_timer["started_local_hhmm"] = _local_hhmm(active_timer.get("started_at"))
+                active_timer["elapsed_min"] = calc_duration_sec(active_timer["started_at"], now) // 60
 
             task_rows = self.conn.execute(
                 """
@@ -665,18 +678,31 @@ class Database:
                 """,
                 (today,),
             ).fetchall()
-            today_logs = [dict(r) for r in log_rows]
-
-            now = datetime.now(timezone.utc)
+            today_logs = []
             by_pillar: dict[str, int] = {}
-            for log in today_logs:
+            for r in log_rows:
+                log = dict(r)
                 secs = (
                     int(log["duration_sec"])
                     if log["duration_sec"] is not None
                     else calc_duration_sec(log["started_at"], now)
                 )
+                log["started_local_hhmm"] = _local_hhmm(log.get("started_at"))
+                log["ended_local_hhmm"] = _local_hhmm(log.get("ended_at"))
+                log["elapsed_min"] = secs // 60
+                today_logs.append(log)
                 key = log["pillar"] or "untagged"
                 by_pillar[key] = by_pillar.get(key, 0) + (secs // 60)
+
+            block_rows = self.conn.execute(
+                "SELECT * FROM calendar_blocks WHERE date = ? ORDER BY start_hhmm ASC, id ASC",
+                (today,),
+            ).fetchall()
+            pending_cnt = int(
+                self.conn.execute(
+                    "SELECT COUNT(*) FROM pending_messages WHERE status = 'pending'"
+                ).fetchone()[0]
+            )
 
             checkin = self._get_checkin_locked(today)
             return {
@@ -685,6 +711,8 @@ class Database:
                 "tasks": tasks,
                 "today_logs": today_logs,
                 "logged_minutes_by_pillar": by_pillar,
+                "calendar_blocks": [dict(r) for r in block_rows],
+                "pending_messages_count": pending_cnt,
                 "checkin": checkin,
             }
 
@@ -1405,12 +1433,14 @@ class Database:
             elapsed_m = calc_duration_sec(active_timer["started_at"], datetime.now(timezone.utc)) // 60
             active_task = next((t for t in ordered_tasks if t["id"] == active_task_id), None)
             budget = int((active_task or {}).get("time_budget_min") or 45)
-            # If still under budget, end at start + budget; if overrunning, extend from now + 10m
-            planned_end = max(cur_min + 10, start_m + budget)
-            dur = max(10, planned_end - start_m)
             c = cal_for((active_task or {}).get("pillar") or active_timer.get("pillar"))
             label = f"{active_task['title']} (#{active_task['id']})" if active_task else active_timer["label"]
-            add_block(label, dur, c["calendar"], c["calendar_id"], "work", active_task_id, pinned_start_min=start_m)
+            if elapsed_m < budget and (start_m + budget) > cur_min:
+                planned_end = start_m + budget
+                dur = max(10, planned_end - start_m)
+                add_block(label, dur, c["calendar"], c["calendar_id"], "work", active_task_id, pinned_start_min=start_m)
+            else:
+                add_block(f"{label} (Overrun wrap-up)", 20, c["calendar"], c["calendar_id"], "work", active_task_id, pinned_start_min=cur_min)
             if active_task_id:
                 ordered_tasks = [t for t in ordered_tasks if t["id"] != active_task_id]
 
@@ -2046,6 +2076,22 @@ def make_handler(db: Database, vault: Vault, index_html: str):
                     return self._send_json(200, db.list_tasks(flt))
                 if path == "/api/projects":
                     return self._send_json(200, db.list_projects())
+                if path == "/api/notes":
+                    notes = vault.scan_all()
+                    return self._send_json(
+                        200,
+                        [
+                            {
+                                "path": n["path"],
+                                "title": n["title"],
+                                "updated_at": n["updated_at"],
+                                "bytes": len(n["body"].encode("utf-8")),
+                            }
+                            for n in notes
+                        ],
+                    )
+                if path == "/api/blocks":
+                    return self._send_json(200, db.get_calendar_blocks(qs.get("date", [None])[0]))
                 if path == "/api/notes/search":
                     q = qs.get("q", [""])[0]
                     limit = int(qs.get("limit", ["15"])[0])

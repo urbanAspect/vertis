@@ -59,7 +59,19 @@ def build_system_context(
     exp = db.get_experiments("workout_slot")
     stretch = db.get_morning_stretch(limit=4)
     cal_blocks = db.get_calendar_blocks(snap["date"])
+    vault_files = [n["path"] for n in vault.scan_all()]
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M (%A)")
+    act = snap.get("active_timer")
+    act_summary = (
+        {
+            "label": act.get("label"),
+            "task_id": act.get("task_id"),
+            "started_local_hhmm": act.get("started_local_hhmm"),
+            "elapsed_min": act.get("elapsed_min"),
+        }
+        if act
+        else None
+    )
 
     parts.append(
         "=== LIVE STATE ===\n"
@@ -68,8 +80,9 @@ def build_system_context(
         f"Accountability check: {acc['zora_callout']}\n"
         f"Workout slot experiments: {json.dumps(exp['summary'])}\n"
         f"Today check-in: {json.dumps(snap['checkin'])}\n"
-        f"Active timer: {json.dumps(snap['active_timer'])}\n"
+        f"Active timer (LOCAL time): {json.dumps(act_summary)}\n"
         f"Projects: {json.dumps([{'slug': p['slug'], 'name': p['name'], 'pillar': p['pillar']} for p in projects])}\n"
+        f"Vault Markdown Files: {json.dumps(vault_files)}\n"
         f"Open & Today Tasks: {json.dumps([{'id': t['id'], 'title': t['title'], 'status': t['status'], 'priority': t['priority'], 'pillar': t['pillar'], 'budget_min': t['time_budget_min'], 'notes': t['notes']} for t in snap['tasks']])}\n"
         f"Current Scheduled Calendar Blocks: {json.dumps([{'start': b['start_hhmm'], 'end': b['end_hhmm'], 'cal': b['calendar_name'], 'title': b['title']} for b in cal_blocks])}\n"
         f"Default Morning Stretch Pool IDs: {json.dumps([{'id': e['id'], 'name': e['name'], 'area': e['target_area']} for e in stretch['exercises']])}"
@@ -79,7 +92,7 @@ def build_system_context(
         "=== SCHEDULING & BEHAVIOR INSTRUCTIONS ===\n"
         "1. You ARE Zora (Donna Paulsen from Suits): razor-sharp, concise (2-6 short lines), zero AI fluff, immune to stalling.\n"
         "2. Think in CONNECTED BLOCKS, not rigid fragmented 15-min slices. Group related small tasks or pair deep work blocks naturally (e.g., research + drafting together; workout + post-workout lunch; outdoor run strictly in daylight before sunset on dry days; indoor strength anytime).\n"
-        "3. Whenever the user finishes something early, runs long, changes plans, or asks to schedule/adjust the day, ALWAYS call `apply_schedule` with the full updated remaining blocks from RIGHT NOW onward, routing each block to `Personal` (workouts/stretches/meals), `Delo` (work/money/outreach), or `Aktivnosti` (reading/knowledge).\n"
+        "3. Whenever the user finishes something early, runs long, changes plans, or asks to schedule/adjust the day, ALWAYS call `apply_schedule` with blocks starting FROM RIGHT NOW forward cleanly (never stretch past timestamps backwards into multi-hour blocks), routing each block to `Personal` (workouts/stretches/meals), `Delo` (work/money/outreach), or `Aktivnosti` (reading/knowledge).\n"
         "4. Never give outfit recommendations or suggest intermittent fasting.\n"
         "5. If the user reports pain/soreness or rates an exercise poorly, call `rate_exercise` or `get_morning_stretch(sore_area=...)` immediately.\n"
         "6. Whenever the user plans leaving the house or commuting, ALWAYS call `lookup_transit` for real Slovenske železnice / Arriva / Marprom departures and factor the calibrated travel time + prep buffer into `apply_schedule`.\n"

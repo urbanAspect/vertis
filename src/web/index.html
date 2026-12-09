@@ -3,15 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Prometheus · Zora</title>
+  <title>Vertis · Zora &amp; Verus Explorer</title>
   <style>
     :root {
-      --bg: #0d1017;
-      --card: #151a24;
-      --border: #252c3b;
+      --bg: #0b0e14;
+      --card: #131822;
+      --card-2: #19202d;
+      --border: #252e40;
       --text: #e6edf3;
       --muted: #8b949e;
-      --accent: #f59e0b;
+      --orange: #f97316;
+      --amber: #f59e0b;
       --green: #22c55e;
       --red: #ef4444;
       --blue: #38bdf8;
@@ -20,108 +22,168 @@
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
+      background: radial-gradient(circle at top right, rgba(249,115,22,0.08), transparent 40%), var(--bg);
       color: var(--text);
       line-height: 1.5;
     }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 20px; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 18px; }
     header {
       display: flex; align-items: center; justify-content: space-between;
-      margin-bottom: 18px; flex-wrap: wrap; gap: 12px;
+      margin-bottom: 14px; flex-wrap: wrap; gap: 12px;
+      border-bottom: 1px solid var(--border); padding-bottom: 12px;
     }
-    h1 { margin: 0; font-size: 1.45rem; letter-spacing: 0.03em; display: flex; align-items: center; gap: 10px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
-    .date { color: var(--muted); font-size: 0.9rem; }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.03em; display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 11px; height: 11px; border-radius: 50%;
+      background: linear-gradient(135deg, #fb923c, #ea580c);
+      box-shadow: 0 0 12px rgba(249,115,22,0.75);
+      display: inline-block;
+    }
+    .nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn {
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      padding: 7px 14px; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
+    }
+    .tab-btn.active {
+      background: rgba(249,115,22,0.16); color: #fdba74; border-color: var(--orange);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
 
     .timer-bar {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 18px;
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 12px; margin-bottom: 18px; flex-wrap: wrap;
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 13px 16px; display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px; flex-wrap: wrap;
     }
-    .timer-bar.running { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25); }
-    .timer-clock { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.4rem; font-weight: 700; color: var(--accent); }
-    .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; }
-    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .timer-bar.running { border-color: var(--orange); box-shadow: 0 0 0 1px rgba(249,115,22,0.28); }
+    .timer-clock { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.45rem; font-weight: 700; color: var(--orange); }
+
+    .grid-main { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    .grid-vault { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+    .grid-arch { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; }
+    @media (max-width: 860px) {
+      .grid-main, .grid-vault { grid-template-columns: 1fr; }
+    }
 
     .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 18px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; margin-bottom: 16px;
     }
-    .card h2 { margin: 0 0 12px; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
+    .card h2 {
+      margin: 0; font-size: 0.88rem; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--muted);
+    }
+
+    .weather-strip {
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 12px; font-size: 0.84rem;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .wx-wet { border-color: rgba(56,189,248,0.45); }
+
+    .tl-item {
+      display: grid; grid-template-columns: 102px 1fr auto; gap: 10px; align-items: center;
+      padding: 9px 10px; border-left: 3px solid var(--border);
+      background: rgba(255,255,255,0.015); border-radius: 0 8px 8px 0; margin-bottom: 8px;
+    }
+    .tl-Personal { border-left-color: var(--green); }
+    .tl-Delo { border-left-color: var(--blue); }
+    .tl-Aktivnosti { border-left-color: var(--amber); }
+    .tl-time { font-family: ui-monospace, Consolas, monospace; font-size: 0.83rem; color: #cbd5e1; font-weight: 600; }
+    .tl-dur { font-size: 0.74rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+    .tl-dur.long { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
 
     .pillars { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .pill {
       padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
-      background: transparent; color: var(--text); cursor: pointer; font-size: 0.85rem;
-      transition: all 0.15s;
+      background: transparent; color: var(--text); cursor: pointer; font-size: 0.84rem;
     }
     .pill.hit { background: rgba(34, 197, 94, 0.16); border-color: var(--green); color: #86efac; }
-    .sleep-box { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 0.85rem; color: var(--muted); }
+    .sleep-box { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 0.84rem; color: var(--muted); }
     .sleep-box input {
       width: 64px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--bg); color: var(--text); font-size: 0.85rem;
+      background: var(--bg); color: var(--text); font-size: 0.84rem;
     }
     .sleep-ok { border-color: var(--green) !important; color: #86efac !important; }
 
-    .quick-add { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-    input, select, button {
-      font-family: inherit; font-size: 0.88rem; border-radius: 8px;
-    }
+    .quick-add { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    input, select, button { font-family: inherit; font-size: 0.86rem; border-radius: 8px; }
     input[type="text"], input[type="number"], select {
-      background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 10px;
+      background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 7px 10px;
     }
-    .quick-add input[type="text"] { flex: 1; min-width: 180px; }
+    .quick-add input[type="text"] { flex: 1; min-width: 170px; }
     button {
-      background: var(--accent); color: #111; border: none; padding: 8px 14px;
+      background: var(--orange); color: #111; border: none; padding: 7px 13px;
       font-weight: 600; cursor: pointer;
     }
-    button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 500; padding: 5px 10px; }
+    button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 500; padding: 4px 9px; }
     button.danger { background: var(--red); color: #fff; }
-    button:hover { opacity: 0.9; }
+    button:hover { opacity: 0.92; }
 
-    .task {
-      display: flex; align-items: center; gap: 10px; padding: 10px 8px;
-      border-bottom: 1px solid var(--border);
-    }
+    .task { display: flex; align-items: center; gap: 10px; padding: 9px 6px; border-bottom: 1px solid var(--border); }
     .task:last-child { border-bottom: none; }
-    .task.done { opacity: 0.5; text-decoration: line-through; }
+    .task.done { opacity: 0.45; text-decoration: line-through; }
     .task-main { flex: 1; min-width: 0; }
-    .task-title { font-weight: 500; }
-    .task-meta { font-size: 0.78rem; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
-    .badge {
-      padding: 1px 7px; border-radius: 6px; font-size: 0.72rem; border: 1px solid var(--border);
-      text-transform: uppercase;
-    }
+    .task-title { font-weight: 500; font-size: 0.9rem; }
+    .task-meta { font-size: 0.76rem; color: var(--muted); display: flex; gap: 7px; flex-wrap: wrap; margin-top: 2px; }
+    .badge { padding: 1px 6px; border-radius: 6px; font-size: 0.7rem; border: 1px solid var(--border); text-transform: uppercase; }
     .p1 { border-color: var(--red); color: #fca5a5; }
-    .p2 { border-color: var(--accent); color: #fcd34d; }
+    .p2 { border-color: var(--amber); color: #fcd34d; }
 
-    .log-row { display: flex; justify-content: space-between; font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid var(--border); }
-    .log-row:last-child { border-bottom: none; }
-    .note-hit { padding: 8px; border-bottom: 1px solid var(--border); cursor: pointer; }
-    .note-hit:hover { background: rgba(255,255,255,0.03); }
-    .note-viewer {
-      margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--border);
-      border-radius: 8px; white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace;
-      font-size: 0.82rem; max-height: 320px; overflow: auto;
+    .folder-grp { margin-bottom: 12px; }
+    .folder-lbl {
+      font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--orange); font-weight: 700; margin-bottom: 5px; display: flex; justify-content: space-between;
     }
+    .vault-file {
+      padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 0.85rem;
+      border: 1px solid transparent; margin-bottom: 3px; display: flex; justify-content: space-between; gap: 8px;
+    }
+    .vault-file:hover { background: var(--card-2); }
+    .vault-file.active { background: rgba(249,115,22,0.14); border-color: rgba(249,115,22,0.45); }
+    .vault-reader {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; min-height: 420px; max-height: 68vh; overflow: auto; font-size: 0.9rem;
+    }
+    .vault-reader h1, .vault-reader h2, .vault-reader h3 { color: #fdba74; margin-top: 1em; margin-bottom: 0.4em; }
+    .vault-reader h1:first-child { margin-top: 0; }
+    .vault-reader code { background: var(--card-2); padding: 2px 5px; border-radius: 4px; font-size: 0.82rem; }
+    .vault-reader li { margin-bottom: 4px; }
+
+    .prompt-chip {
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; font-size: 0.83rem; margin-bottom: 7px; font-family: ui-monospace, Consolas, monospace;
+      color: #e2e8f0;
+    }
+    .arch-box {
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; text-align: center;
+    }
+    .arch-flow {
+      display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 12px 0;
+    }
+    .log-row { display: flex; justify-content: space-between; font-size: 0.83rem; padding: 6px 0; border-bottom: 1px solid var(--border); gap: 8px; }
+    .log-row:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <h1><span class="dot"></span> PROMETHEUS <span style="font-weight:400;color:var(--muted);font-size:0.9rem;">× Zora</span></h1>
-      <div class="date" id="today-date"></div>
+      <div>
+        <h1><span class="dot"></span> VERTIS <span style="font-weight:400;color:var(--muted);font-size:0.9rem;">Verus Core × Zora</span></h1>
+        <div id="today-date" style="color:var(--muted);font-size:0.82rem;margin-top:2px;"></div>
+      </div>
+      <div class="nav-tabs">
+        <button class="tab-btn active" onclick="switchTab('today', this)">Today &amp; Timeline</button>
+        <button class="tab-btn" onclick="switchTab('vault', this)">Verus Vault Map</button>
+        <button class="tab-btn" onclick="switchTab('arch', this)">How It's Built &amp; Prompts</button>
+      </div>
     </header>
 
     <div class="timer-bar" id="timer-bar">
       <div>
-        <div style="font-size:0.75rem;text-transform:uppercase;color:var(--muted);">Active Timer</div>
+        <div style="font-size:0.72rem;text-transform:uppercase;color:var(--muted);">Active Timer</div>
         <div id="timer-label" style="font-weight:600;">No timer running</div>
       </div>
       <div style="display:flex;align-items:center;gap:12px;">
@@ -130,60 +192,144 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>Five Daily Pillars &amp; Sleep Baseline (7h+)</h2>
-      <div class="pillars" id="pillars-bar">
-        <button class="pill" data-pillar="money" onclick="togglePillar('money')">Money</button>
-        <button class="pill" data-pillar="body" onclick="togglePillar('body')">Body</button>
-        <button class="pill" data-pillar="soul" onclick="togglePillar('soul')">Soul</button>
-        <button class="pill" data-pillar="knowledge" onclick="togglePillar('knowledge')">Knowledge</button>
-        <button class="pill" data-pillar="network" onclick="togglePillar('network')">Network</button>
-        <label class="sleep-box">
-          Sleep (h):
-          <input type="number" step="0.5" min="0" max="16" id="sleep-input" onchange="saveSleep()" />
-        </label>
+    <!-- TAB 1: TODAY & TIMELINE -->
+    <div id="tab-today" class="tab-panel active">
+      <div class="card">
+        <div class="card-hdr">
+          <h2>Five Daily Pillars &amp; Sleep Baseline (7h+)</h2>
+          <span id="pending-badge" style="font-size:0.78rem;color:var(--muted);"></span>
+        </div>
+        <div class="pillars" id="pillars-bar">
+          <button class="pill" data-pillar="money" onclick="togglePillar('money')">Money</button>
+          <button class="pill" data-pillar="body" onclick="togglePillar('body')">Body</button>
+          <button class="pill" data-pillar="soul" onclick="togglePillar('soul')">Soul</button>
+          <button class="pill" data-pillar="knowledge" onclick="togglePillar('knowledge')">Knowledge</button>
+          <button class="pill" data-pillar="network" onclick="togglePillar('network')">Network</button>
+          <label class="sleep-box">
+            Sleep (h):
+            <input type="number" step="0.5" min="0" max="16" id="sleep-input" onchange="saveSleep()" />
+          </label>
+        </div>
+      </div>
+
+      <div class="grid-main">
+        <div>
+          <div class="card">
+            <div class="card-hdr">
+              <h2>Scheduled Timeline</h2>
+              <button class="ghost" id="resync-btn" onclick="resyncPlan()">↻ Resync &amp; Clean</button>
+            </div>
+            <div class="weather-strip" id="weather-strip">Loading hyper-local weather...</div>
+            <div id="timeline-list">Loading blocks...</div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr"><h2>Today's Time Log</h2></div>
+            <div id="time-logs"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <div class="card-hdr"><h2>Tasks &amp; Priorities</h2></div>
+            <form class="quick-add" onsubmit="addTask(event)">
+              <input type="text" id="new-title" placeholder="Quick capture task..." required />
+              <select id="new-priority">
+                <option value="1">P1</option>
+                <option value="2" selected>P2</option>
+                <option value="3">P3</option>
+                <option value="4">P4</option>
+              </select>
+              <select id="new-pillar">
+                <option value="">Pillar</option>
+                <option value="money">Money</option>
+                <option value="body">Body</option>
+                <option value="soul">Soul</option>
+                <option value="knowledge">Knowledge</option>
+                <option value="network">Network</option>
+                <option value="admin">Admin</option>
+              </select>
+              <input type="number" id="new-budget" placeholder="Min" style="width:68px;" min="5" max="480" />
+              <button type="submit">Add</button>
+            </form>
+            <div id="task-list"></div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="grid">
-      <div>
-        <div class="card">
-          <h2>Today's Priorities</h2>
-          <form class="quick-add" onsubmit="addTask(event)">
-            <input type="text" id="new-title" placeholder="Quick capture task..." required />
-            <select id="new-priority">
-              <option value="1">P1</option>
-              <option value="2" selected>P2</option>
-              <option value="3">P3</option>
-              <option value="4">P4</option>
-            </select>
-            <select id="new-pillar">
-              <option value="">Pillar</option>
-              <option value="money">Money</option>
-              <option value="body">Body</option>
-              <option value="soul">Soul</option>
-              <option value="knowledge">Knowledge</option>
-              <option value="network">Network</option>
-              <option value="admin">Admin</option>
-            </select>
-            <input type="number" id="new-budget" placeholder="Min" style="width:70px;" min="5" max="480" />
-            <button type="submit">Add</button>
-          </form>
-          <div id="task-list"></div>
+    <!-- TAB 2: VERUS VAULT EXPLORER -->
+    <div id="tab-vault" class="tab-panel">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-hdr">
+          <h2>Where Notes Are Stored: Verus Markdown Vault + SQLite FTS5 Index</h2>
+          <span id="vault-count" style="font-size:0.8rem;color:var(--muted);"></span>
+        </div>
+        <div style="font-size:0.85rem;color:var(--muted);">
+          Every Markdown note inside <code>vault/</code> is automatically indexed into SQLite FTS5 inside <code>data/verus.db</code> and exposed to Zora via <code>search_knowledge</code> &amp; <code>read_note</code>.
         </div>
       </div>
 
-      <div>
+      <div class="grid-vault">
+        <div class="card" style="margin-bottom:0;">
+          <input type="text" id="search-input" placeholder="FTS5 instant search..." style="width:100%;margin-bottom:12px;" oninput="searchVault()" />
+          <div id="vault-tree">Loading vault tree...</div>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-hdr">
+            <h2 id="reader-title">Select a note on the left</h2>
+            <span id="reader-path" style="font-size:0.78rem;color:var(--muted);font-family:ui-monospace,Consolas,monospace;"></span>
+          </div>
+          <div id="vault-reader" class="vault-reader">Click any file in <b>agents/</b>, <b>system/</b>, <b>projects/</b>, or <b>knowledge/</b> to inspect what Zora reads into memory.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: ARCHITECTURE & PROMPT GUIDE -->
+    <div id="tab-arch" class="tab-panel">
+      <div class="card">
+        <div class="card-hdr"><h2>System Dataflow (How Vertis / Verus / Zora Connect)</h2></div>
+        <div class="arch-flow">
+          <div class="arch-box"><b>Inputs</b><br><span style="font-size:0.78rem;color:var(--muted);">Telegram Voice &amp; Text · Web UI · MCP Clients</span></div>
+          <span style="color:var(--orange);font-weight:700;">→</span>
+          <div class="arch-box" style="border-color:rgba(249,115,22,0.5);"><b>Zora Conductor</b><br><span style="font-size:0.78rem;color:var(--muted);">8-Model Gemini Cascade + Auto-Retry Queue</span></div>
+          <span style="color:var(--orange);font-weight:700;">→</span>
+          <div class="arch-box"><b>Vertis Server (:7331)</b><br><span style="font-size:0.78rem;color:var(--muted);">22 Tools · Parallel GCal · Weather · Transit</span></div>
+          <span style="color:var(--orange);font-weight:700;">→</span>
+          <div class="arch-box"><b>Verus Core</b><br><span style="font-size:0.78rem;color:var(--muted);">SQLite WAL + FTS5 + Markdown Vault</span></div>
+        </div>
+      </div>
+
+      <div class="grid-arch">
         <div class="card">
-          <h2>Today's Time Log</h2>
-          <div id="time-logs"></div>
+          <div class="card-hdr"><h2>1. Dynamic Scheduling &amp; Timers</h2></div>
+          <div class="prompt-chip">"Finished #1 in 40m, adjust the rest of today"</div>
+          <div class="prompt-chip">"Start timer on #3" · "/stop got interrupted"</div>
+          <div class="prompt-chip">/plan · /today · /go &lt;id&gt; · /done &lt;id&gt;</div>
+          <div style="font-size:0.82rem;color:var(--muted);">Routes workout/meals to <b>Personal</b>, work/outreach to <b>Delo</b>, reading to <b>Aktivnosti</b>, while keeping non-Zora meetings untouched.</div>
         </div>
 
         <div class="card">
-          <h2>Knowledge Vault Search (FTS5)</h2>
-          <input type="text" id="search-input" placeholder="Search notes..." style="width:100%;margin-bottom:8px;" oninput="searchNotes()" />
-          <div id="note-results"></div>
-          <div id="note-viewer" class="note-viewer" style="display:none;"></div>
+          <div class="card-hdr"><h2>2. Hyper-Local Weather &amp; Runs</h2></div>
+          <div class="prompt-chip">"Is it dry enough to run before sunset?"</div>
+          <div class="prompt-chip">"It's drizzling outside right now"</div>
+          <div class="prompt-chip">/weather (or /w)</div>
+          <div style="font-size:0.82rem;color:var(--muted);">Fuses Airport METAR/TAF, ARSO 10-min sensors (5 cm ground temp + trace rain), ICON-D2 15-min slots, YR, and your ground-truth overrides.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><h2>3. Transit &amp; Commutes</h2></div>
+          <div class="prompt-chip">"When is the next train or bus from home to FERI?"</div>
+          <div class="prompt-chip">"How do I reach Maribor by 09:00?"</div>
+          <div style="font-size:0.82rem;color:var(--muted);">Checks live SŽ rail, Arriva, and Marprom buses via IJPP with your calibrated walking pace.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><h2>4. Mobility, Rehab &amp; Vault Memory</h2></div>
+          <div class="prompt-chip">/stretch · /hurt elbow · /rate 3 2</div>
+          <div class="prompt-chip">"Remind me of my talk talking points"</div>
+          <div class="prompt-chip">"Save this idea under projects/..."</div>
+          <div style="font-size:0.82rem;color:var(--muted);">Swaps stretches on soreness, remembers preferences/roadmap notes in Verus, and adapts workout slot timing from your ratings.</div>
         </div>
       </div>
     </div>
@@ -191,23 +337,46 @@
 
   <script>
     let state = null;
+    let vaultNotes = [];
     let tickInterval = null;
+    let activeNotePath = null;
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-' + name).classList.add('active');
+      if (name === 'vault' && vaultNotes.length === 0) loadVaultTree();
+    }
 
     async function api(url, opts = {}) {
-      const res = await fetch(url, {
-        headers: { 'Content-Type': 'application/json' },
-        ...opts,
-      });
+      const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
       return res.json();
     }
 
     async function refresh() {
       state = await api('/api/today');
       document.getElementById('today-date').textContent = state.date;
+      const pend = state.pending_messages_count || 0;
+      document.getElementById('pending-badge').textContent = pend > 0 ? `Queued AI replies: ${pend}` : '';
       renderTimer();
       renderPillars();
+      renderTimeline();
       renderTasks();
       renderLogs();
+      loadWeather();
+    }
+
+    async function loadWeather() {
+      try {
+        const w = await api('/api/weather?place=home');
+        const el = document.getElementById('weather-strip');
+        el.classList.toggle('wx-wet', !!w.is_wet);
+        const sig = (w.signals || []).slice(0, 3).join(' · ') || 'No active precip signals';
+        el.innerHTML = `<span><b>${escapeHtml(w.condition || 'Clear')}</b> · ${w.temp_c ?? '?'}°C · Sunset ${escapeHtml(w.sunset_hhmm || '')}</span><span style="color:var(--muted);font-size:0.78rem;">${escapeHtml(sig)}</span>`;
+      } catch (e) {
+        document.getElementById('weather-strip').textContent = 'Weather offline';
+      }
     }
 
     function renderTimer() {
@@ -219,30 +388,73 @@
 
       if (state.active_timer) {
         bar.classList.add('running');
-        label.textContent = state.active_timer.label + (state.active_timer.pillar ? ` [${state.active_timer.pillar}]` : '');
+        const localStart = state.active_timer.started_local_hhmm ? ` (started ${state.active_timer.started_local_hhmm})` : '';
+        label.textContent = state.active_timer.label + (state.active_timer.pillar ? ` [${state.active_timer.pillar}]` : '') + localStart;
         stopBtn.style.display = 'inline-block';
         const startMs = Date.parse(state.active_timer.started_at);
         const updateClock = () => {
           const sec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-          const m = String(Math.floor(sec / 60)).padStart(2, '0');
+          const h = Math.floor(sec / 3600);
+          const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
           const s = String(sec % 60).padStart(2, '0');
-          clock.textContent = `${m}:${s}`;
+          clock.textContent = h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
         };
         updateClock();
         tickInterval = setInterval(updateClock, 1000);
       } else {
         bar.classList.remove('running');
-        label.textContent = 'No timer running — pick a task to start';
+        label.textContent = 'No timer running — pick a priority to start';
         clock.textContent = '00:00';
         stopBtn.style.display = 'none';
+      }
+    }
+
+    function diffMinutes(s, e) {
+      const [sh, sm] = s.split(':').map(Number);
+      const [eh, em] = e.split(':').map(Number);
+      return Math.max(0, (eh * 60 + em) - (sh * 60 + sm));
+    }
+
+    function renderTimeline() {
+      const el = document.getElementById('timeline-list');
+      const blocks = state.calendar_blocks || [];
+      if (!blocks.length) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.86rem;">No scheduled blocks stored for today yet. Click Resync &amp; Clean or ask Zora.</div>';
+        return;
+      }
+      el.innerHTML = blocks.map(b => {
+        const mins = diffMinutes(b.start_hhmm, b.end_hhmm);
+        const longCls = mins > 75 ? 'long' : '';
+        return `
+          <div class="tl-item tl-${escapeHtml(b.calendar_name)}">
+            <div class="tl-time">${escapeHtml(b.start_hhmm)}–${escapeHtml(b.end_hhmm)}</div>
+            <div>
+              <div style="font-weight:500;font-size:0.89rem;">${escapeHtml(b.title)}</div>
+              <div style="font-size:0.75rem;color:var(--muted);">${escapeHtml(b.calendar_name)} · ${escapeHtml(b.kind)}</div>
+            </div>
+            <div class="tl-dur ${longCls}">${mins}m</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function resyncPlan() {
+      const btn = document.getElementById('resync-btn');
+      btn.textContent = 'Syncing...';
+      btn.disabled = true;
+      try {
+        await api('/api/plan');
+        await refresh();
+      } finally {
+        btn.textContent = '↻ Resync & Clean';
+        btn.disabled = false;
       }
     }
 
     function renderPillars() {
       const p = state.checkin.pillars || {};
       document.querySelectorAll('.pill[data-pillar]').forEach(btn => {
-        const key = btn.dataset.pillar;
-        btn.classList.toggle('hit', !!p[key]);
+        btn.classList.toggle('hit', !!p[btn.dataset.pillar]);
       });
       const sleepEl = document.getElementById('sleep-input');
       sleepEl.value = state.checkin.sleep_hours ?? '';
@@ -259,7 +471,7 @@
         <div class="task ${t.status === 'done' ? 'done' : ''}">
           <input type="checkbox" ${t.status === 'done' ? 'checked' : ''} onchange="toggleTask(${t.id}, '${t.status}')" />
           <div class="task-main">
-            <div class="task-title">${escapeHtml(t.title)}</div>
+            <div class="task-title">#${t.id} ${escapeHtml(t.title)}</div>
             <div class="task-meta">
               <span class="badge p${t.priority}">P${t.priority}</span>
               ${t.pillar ? `<span class="badge">${escapeHtml(t.pillar)}</span>` : ''}
@@ -279,9 +491,83 @@
         return;
       }
       el.innerHTML = state.today_logs.map(l => {
-        const mins = l.duration_sec != null ? Math.max(1, Math.round(l.duration_sec / 60)) + 'm' : 'running';
-        return `<div class="log-row"><span>${escapeHtml(l.label)}</span><span style="color:var(--muted)">${mins}</span></div>`;
+        const span = l.started_local_hhmm ? `${l.started_local_hhmm}–${l.ended_local_hhmm || 'now'}` : '';
+        const mins = l.duration_sec != null ? Math.max(1, Math.round(l.duration_sec / 60)) + 'm' : `${l.elapsed_min ?? 0}m running`;
+        return `<div class="log-row"><span>${escapeHtml(l.label)}</span><span style="color:var(--muted);white-space:nowrap;">${escapeHtml(span)} · ${escapeHtml(mins)}</span></div>`;
       }).join('');
+    }
+
+    async function loadVaultTree() {
+      vaultNotes = await api('/api/notes');
+      document.getElementById('vault-count').textContent = `${vaultNotes.length} markdown files indexed`;
+      renderVaultTree(vaultNotes);
+      if (!activeNotePath && vaultNotes.length) {
+        const preferred = vaultNotes.find(n => n.path.includes('talk-points')) || vaultNotes[0];
+        openVaultNote(preferred.path);
+      }
+    }
+
+    function renderVaultTree(list) {
+      const el = document.getElementById('vault-tree');
+      if (!list.length) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.85rem;">No matching notes found.</div>';
+        return;
+      }
+      const groups = {};
+      for (const n of list) {
+        const parts = n.path.split('/');
+        const folder = parts.length > 1 ? parts[0] + '/' : 'root/';
+        (groups[folder] = groups[folder] || []).push(n);
+      }
+      el.innerHTML = Object.keys(groups).sort().map(folder => `
+        <div class="folder-grp">
+          <div class="folder-lbl"><span>${escapeHtml(folder)}</span><span>${groups[folder].length}</span></div>
+          ${groups[folder].map(n => `
+            <div class="vault-file ${n.path === activeNotePath ? 'active' : ''}" onclick="openVaultNote('${encodeURIComponent(n.path)}', true)">
+              <span>${escapeHtml(n.path.split('/').slice(1).join('/') || n.path)}</span>
+              <span style="color:var(--muted);font-size:0.74rem;">${n.bytes ? Math.ceil(n.bytes/1024) + ' KB' : ''}</span>
+            </div>
+          `).join('')}
+        </div>
+      `).join('');
+    }
+
+    async function searchVault() {
+      const q = document.getElementById('search-input').value.trim();
+      if (!q) {
+        renderVaultTree(vaultNotes);
+        return;
+      }
+      const hits = await api('/api/notes/search?q=' + encodeURIComponent(q));
+      renderVaultTree(hits.map(h => ({ path: h.path, title: h.title })));
+    }
+
+    async function openVaultNote(pathOrEncoded, isEncoded = false) {
+      const p = isEncoded ? decodeURIComponent(pathOrEncoded) : pathOrEncoded;
+      activeNotePath = p;
+      const note = await api('/api/notes/' + encodeURI(p));
+      document.getElementById('reader-title').textContent = note.title || p;
+      document.getElementById('reader-path').textContent = 'vault/' + note.path;
+      document.getElementById('vault-reader').innerHTML = renderSimpleMarkdown(note.body || '');
+      renderVaultTree(vaultNotes);
+    }
+
+    function renderSimpleMarkdown(md) {
+      return md.split('\n').map(raw => {
+        const line = escapeHtml(raw);
+        if (line.startsWith('### ')) return `<h3>${fmtInline(line.slice(4))}</h3>`;
+        if (line.startsWith('## ')) return `<h2>${fmtInline(line.slice(3))}</h2>`;
+        if (line.startsWith('# ')) return `<h1>${fmtInline(line.slice(2))}</h1>`;
+        if (line.startsWith('- ') || line.startsWith('* ')) return `<li>${fmtInline(line.slice(2))}</li>`;
+        if (!line.trim()) return '<div style="height:8px;"></div>';
+        return `<div>${fmtInline(line)}</div>`;
+      }).join('');
+    }
+
+    function fmtInline(s) {
+      return s
+        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>');
     }
 
     async function addTask(e) {
@@ -330,31 +616,12 @@
       }
     }
 
-    async function searchNotes() {
-      const q = document.getElementById('search-input').value;
-      const hits = await api('/api/notes/search?q=' + encodeURIComponent(q));
-      const el = document.getElementById('note-results');
-      el.innerHTML = hits.map(h => `
-        <div class="note-hit" onclick="openNote('${encodeURIComponent(h.path)}')">
-          <div style="font-weight:600;font-size:0.88rem;">${escapeHtml(h.title)}</div>
-          <div style="font-size:0.75rem;color:var(--muted);">${escapeHtml(h.path)}</div>
-        </div>
-      `).join('');
-    }
-
-    async function openNote(encodedPath) {
-      const note = await api('/api/notes/' + decodeURIComponent(encodedPath));
-      const viewer = document.getElementById('note-viewer');
-      viewer.style.display = 'block';
-      viewer.textContent = note.body;
-    }
-
     function escapeHtml(s) {
       return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
     }
 
     refresh();
-    searchNotes();
+    loadVaultTree();
   </script>
 </body>
 </html>

@@ -737,6 +737,32 @@ class VertisTests(unittest.TestCase):
             else:
                 os.environ["GEMINI_API_KEY"] = orig_env
 
+    def test_local_timer_and_overrun_block_cap_plus_vault_tree(self):
+        t = self.db.add_task({"title": "Overrun task", "priority": 1, "pillar": "admin", "time_budget_min": 45})
+        started = self.db.start_timer(task_id=t["id"])["started"]
+        # Backdate started_at by 90 minutes -> already over 45m budget
+        past_dt = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=90)).isoformat()
+        with self.db._lock:
+            self.db.conn.execute("UPDATE time_logs SET started_at = ? WHERE id = ?", (past_dt, started["id"]))
+            self.db.conn.commit()
+
+        today = self.db.get_today()
+        self.assertIsNotNone(today["active_timer"])
+        self.assertIn("started_local_hhmm", today["active_timer"])
+        self.assertGreaterEqual(today["active_timer"]["elapsed_min"], 89)
+        self.assertIn("calendar_blocks", today)
+
+        plan = self.db.plan_day(weather={"temp_c": 4.0, "rain_prob": 0, "sunset_hhmm": "16:10"}, now_hhmm="17:30")
+        first = plan["blocks"][0]
+        self.assertEqual(first["start"], "17:30")
+        self.assertEqual(first["end"], "17:50")
+        self.assertEqual(first["duration_min"], 20)
+        self.assertIn("Overrun wrap-up", first["title"])
+
+        self.vault.write_note("projects/demo.md", "# Demo Note\nStored inside Verus")
+        notes = self.vault.scan_all()
+        self.assertTrue(any(n["path"] == "projects/demo.md" for n in notes))
+
 
 if __name__ == "__main__":
     unittest.main()
