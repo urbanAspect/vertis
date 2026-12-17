@@ -175,9 +175,10 @@
         <div id="today-date" style="color:var(--muted);font-size:0.82rem;margin-top:2px;"></div>
       </div>
       <div class="nav-tabs">
-        <button class="tab-btn active" onclick="switchTab('today', this)">Today &amp; Timeline</button>
-        <button class="tab-btn" onclick="switchTab('vault', this)">Verus Vault Map</button>
-        <button class="tab-btn" onclick="switchTab('arch', this)">How It's Built &amp; Prompts</button>
+        <button class="tab-btn active" data-tab="today" onclick="switchTab('today', this)">Today &amp; Timeline</button>
+        <button class="tab-btn" data-tab="ticktick" onclick="switchTab('ticktick', this)">TickTick <span id="tt-tab-dot" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--amber);margin-left:5px;"></span></button>
+        <button class="tab-btn" data-tab="vault" onclick="switchTab('vault', this)">Verus Vault Map</button>
+        <button class="tab-btn" data-tab="arch" onclick="switchTab('arch', this)">How It's Built &amp; Prompts</button>
       </div>
     </header>
 
@@ -258,6 +259,100 @@
       </div>
     </div>
 
+    <!-- TAB 1.5: TICKTICK TASKS & OAUTH SETUP -->
+    <div id="tab-ticktick" class="tab-panel">
+      <div class="card" id="tt-setup-card">
+        <div class="card-hdr">
+          <h2>TickTick Connection &amp; Primary Task Storage</h2>
+          <span id="tt-status-badge" class="badge">Checking...</span>
+        </div>
+        <div style="font-size:0.86rem;color:var(--muted);margin-bottom:12px;">
+          Zora uses TickTick as primary task storage: checks <b>Overdue</b> tasks first (reasoning across your schedule &amp; live weather to move them to Today or a later date), plans around <b>Today</b>, pulls from <b>Inbox</b> when light, and only touches <b>Once Upon a Time</b> when you're genuinely free.
+        </div>
+        <div style="background:var(--card-2);border:1px solid var(--border);border-radius:10px;padding:13px;margin-bottom:12px;font-size:0.85rem;">
+          <div style="font-weight:600;color:#fdba74;margin-bottom:6px;">Quick 3-Step Login (Free TickTick Account)</div>
+          <ol style="margin:0 0 10px 18px;padding:0;color:var(--text);">
+            <li>Open <a href="https://developer.ticktick.com/manage" target="_blank" style="color:var(--blue);">developer.ticktick.com/manage</a> → Log in → click <b>+ App Name</b> (e.g. <code>Vertis Zora</code>).</li>
+            <li>Set <b>OAuth Redirect URL</b> to: <code id="tt-redir-code" style="color:#86efac;">http://127.0.0.1:7331/ticktick/callback</code></li>
+            <li>Paste your <b>Client ID</b> and <b>Client Secret</b> below, then click <b>Save &amp; Authorize TickTick</b>.</li>
+          </ol>
+          <form onsubmit="saveAndAuthorizeTickTick(event)" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+            <input type="text" id="tt-client-id" placeholder="Client ID" />
+            <input type="text" id="tt-client-secret" placeholder="Client Secret" />
+            <input type="text" id="tt-someday-name" placeholder="Someday list name (default: Once Upon a Time)" value="Once Upon a Time" />
+            <button type="submit">Save &amp; Authorize TickTick →</button>
+          </form>
+          <details style="margin-top:10px;">
+            <summary style="cursor:pointer;color:var(--muted);font-size:0.8rem;">Or paste an existing OAuth Access Token directly</summary>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+              <input type="text" id="tt-direct-token" placeholder="TickTick Bearer Access Token" style="flex:1;" />
+              <button type="button" class="ghost" onclick="saveDirectTickTickToken()">Save Token</button>
+            </div>
+          </details>
+          <div id="tt-msg" style="margin-top:8px;font-size:0.82rem;color:#86efac;"></div>
+        </div>
+      </div>
+
+      <div id="tt-live-panel" style="display:none;">
+        <div class="card" style="margin-bottom:14px;">
+          <div class="card-hdr">
+            <h2>Quick Add to TickTick (Free-tier duration tip: add [30m] or ~1.5h)</h2>
+            <button class="ghost" onclick="loadTickTick()">↻ Refresh TickTick</button>
+          </div>
+          <form class="quick-add" onsubmit="addTickTickTask(event)">
+            <input type="text" id="tt-new-title" placeholder="Task title (e.g. Fix roof gutter [45m])" required />
+            <input type="date" id="tt-new-date" style="background:var(--bg);border:1px solid var(--border);color:var(--text);padding:6px 9px;border-radius:8px;" />
+            <select id="tt-new-prio">
+              <option value="0">None</option>
+              <option value="1">Low</option>
+              <option value="3" selected>Medium</option>
+              <option value="5">High</option>
+            </select>
+            <input type="number" id="tt-new-est" placeholder="Min" style="width:70px;" min="5" max="480" />
+            <button type="submit">Add to TickTick</button>
+          </form>
+        </div>
+
+        <div class="grid-main">
+          <div>
+            <div class="card" style="border-color:rgba(239,68,68,0.4);">
+              <div class="card-hdr">
+                <h2 style="color:#fca5a5;">Overdue Triage Queue</h2>
+                <span id="tt-overdue-cnt" class="badge p1">0</span>
+              </div>
+              <div id="tt-overdue-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-hdr">
+                <h2 style="color:#86efac;">Planned For Today</h2>
+                <span id="tt-today-cnt" class="badge">0</span>
+              </div>
+              <div id="tt-today-list"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="card">
+              <div class="card-hdr">
+                <h2>Inbox &amp; Active Backlog (Fallback #1)</h2>
+                <span id="tt-inbox-cnt" class="badge">0</span>
+              </div>
+              <div id="tt-inbox-list"></div>
+            </div>
+
+            <div class="card" style="border-style:dashed;">
+              <div class="card-hdr">
+                <h2>Once Upon a Time (Only When Truly Free)</h2>
+                <span id="tt-someday-cnt" class="badge">0</span>
+              </div>
+              <div id="tt-someday-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- TAB 2: VERUS VAULT EXPLORER -->
     <div id="tab-vault" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
@@ -294,7 +389,7 @@
           <span style="color:var(--orange);font-weight:700;">→</span>
           <div class="arch-box" style="border-color:rgba(249,115,22,0.5);"><b>Zora Conductor</b><br><span style="font-size:0.78rem;color:var(--muted);">8-Model Gemini Cascade + Auto-Retry Queue</span></div>
           <span style="color:var(--orange);font-weight:700;">→</span>
-          <div class="arch-box"><b>Vertis Server (:7331)</b><br><span style="font-size:0.78rem;color:var(--muted);">22 Tools · Parallel GCal · Weather · Transit</span></div>
+          <div class="arch-box"><b>Vertis Server (:7331)</b><br><span style="font-size:0.78rem;color:var(--muted);">27 Tools · TickTick · Parallel GCal · Weather · Transit</span></div>
           <span style="color:var(--orange);font-weight:700;">→</span>
           <div class="arch-box"><b>Verus Core</b><br><span style="font-size:0.78rem;color:var(--muted);">SQLite WAL + FTS5 + Markdown Vault</span></div>
         </div>
@@ -344,9 +439,150 @@
     function switchTab(name, btn) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('tab-' + name).classList.add('active');
+      const targetBtn = btn || document.querySelector(`.tab-btn[data-tab="${name}"]`);
+      if (targetBtn) targetBtn.classList.add('active');
+      const panel = document.getElementById('tab-' + name);
+      if (panel) panel.classList.add('active');
       if (name === 'vault' && vaultNotes.length === 0) loadVaultTree();
+      if (name === 'ticktick') loadTickTick();
+    }
+
+    function isoOffsetDays(days) {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    async function loadTickTick() {
+      const st = await api('/api/ticktick/status');
+      const badge = document.getElementById('tt-status-badge');
+      const dot = document.getElementById('tt-tab-dot');
+      document.getElementById('tt-redir-code').textContent = `${location.origin}/ticktick/callback`;
+      if (st.someday_list) {
+        document.getElementById('tt-someday-name').value = st.someday_list;
+      }
+      if (st.connected) {
+        badge.textContent = 'CONNECTED';
+        badge.style.borderColor = 'var(--green)';
+        badge.style.color = '#86efac';
+        dot.style.background = 'var(--green)';
+        document.getElementById('tt-live-panel').style.display = 'block';
+        const data = await api('/api/ticktick/tasks');
+        if (data.error) {
+          document.getElementById('tt-msg').textContent = data.error;
+          return;
+        }
+        renderTickTickBucket('tt-overdue-list', 'tt-overdue-cnt', data.overdue || [], true);
+        renderTickTickBucket('tt-today-list', 'tt-today-cnt', data.today || [], false);
+        const inboxCombined = [...(data.inbox || []), ...(data.other_backlog || [])];
+        renderTickTickBucket('tt-inbox-list', 'tt-inbox-cnt', inboxCombined, false);
+        renderTickTickBucket('tt-someday-list', 'tt-someday-cnt', data.once_upon_a_time || [], false);
+      } else {
+        badge.textContent = st.has_oauth_client ? 'READY TO AUTHORIZE' : 'NOT CONNECTED';
+        badge.style.borderColor = 'var(--amber)';
+        badge.style.color = '#fcd34d';
+        dot.style.background = 'var(--amber)';
+        document.getElementById('tt-live-panel').style.display = 'none';
+      }
+    }
+
+    function renderTickTickBucket(listId, cntId, items, showDaysOverdue) {
+      document.getElementById(cntId).textContent = `${items.length}`;
+      const el = document.getElementById(listId);
+      if (!items.length) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.84rem;">Clear.</div>';
+        return;
+      }
+      const todayIso = isoOffsetDays(0);
+      const tomorrowIso = isoOffsetDays(1);
+      el.innerHTML = items.map(t => `
+        <div class="task">
+          <div class="task-main">
+            <div class="task-title">${escapeHtml(t.title)}</div>
+            <div class="task-meta">
+              <span class="badge">${escapeHtml(t.list_name)}</span>
+              <span class="badge">~${t.duration_min}m (${escapeHtml(t.duration_source)})</span>
+              ${t.outdoor_hint ? '<span class="badge" style="border-color:var(--blue);color:var(--blue);">outdoor</span>' : ''}
+              ${showDaysOverdue && t.days_overdue ? `<span class="badge p1">${t.days_overdue}d overdue (${escapeHtml(t.due_date || '')})</span>` : (t.due_date ? `<span>${escapeHtml(t.due_date)}</span>` : '')}
+              ${t.triage_reason ? `<span style="color:#fdba74;">↳ ${escapeHtml(t.triage_reason)}</span>` : ''}
+            </div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="ghost" onclick="moveTickTickTask('${escapeHtml(t.id)}','${escapeHtml(t.project_id)}','${todayIso}','Moved to today from dashboard')">Today</button>
+            <button class="ghost" onclick="moveTickTickTask('${escapeHtml(t.id)}','${escapeHtml(t.project_id)}','${tomorrowIso}','Moved to tomorrow from dashboard')">Tmrw</button>
+            <button class="ghost" onclick="completeTickTickTask('${escapeHtml(t.id)}','${escapeHtml(t.project_id)}')">✓</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveAndAuthorizeTickTick(e) {
+      e.preventDefault();
+      const client_id = document.getElementById('tt-client-id').value.trim();
+      const client_secret = document.getElementById('tt-client-secret').value.trim();
+      const someday_list = document.getElementById('tt-someday-name').value.trim();
+      const msg = document.getElementById('tt-msg');
+      if (!client_id || !client_secret) {
+        msg.style.color = '#fca5a5';
+        msg.textContent = 'Paste both Client ID and Client Secret from developer.ticktick.com/manage first.';
+        return;
+      }
+      await api('/api/ticktick/config', {
+        method: 'POST',
+        body: JSON.stringify({
+          client_id,
+          client_secret,
+          someday_list,
+          redirect_uri: `${location.origin}/ticktick/callback`,
+        }),
+      });
+      msg.style.color = '#86efac';
+      msg.textContent = 'Credentials saved! Redirecting to TickTick login...';
+      window.location.href = '/ticktick/connect';
+    }
+
+    async function saveDirectTickTickToken() {
+      const access_token = document.getElementById('tt-direct-token').value.trim();
+      if (!access_token) return;
+      await api('/api/ticktick/config', { method: 'POST', body: JSON.stringify({ access_token }) });
+      document.getElementById('tt-direct-token').value = '';
+      document.getElementById('tt-msg').textContent = 'Access token saved!';
+      loadTickTick();
+    }
+
+    async function addTickTickTask(e) {
+      e.preventDefault();
+      const title = document.getElementById('tt-new-title').value.trim();
+      const due_date = document.getElementById('tt-new-date').value || null;
+      const priority = parseInt(document.getElementById('tt-new-prio').value, 10);
+      const estVal = document.getElementById('tt-new-est').value;
+      const estimated_min = estVal ? parseInt(estVal, 10) : null;
+      await api('/api/ticktick/tasks', {
+        method: 'POST',
+        body: JSON.stringify({ title, due_date, priority, estimated_min }),
+      });
+      document.getElementById('tt-new-title').value = '';
+      document.getElementById('tt-new-est').value = '';
+      loadTickTick();
+    }
+
+    async function moveTickTickTask(task_id, project_id, new_date, reason) {
+      await api('/api/ticktick/reschedule', {
+        method: 'POST',
+        body: JSON.stringify({ task_id, project_id, new_date, reason }),
+      });
+      loadTickTick();
+    }
+
+    async function completeTickTickTask(task_id, project_id) {
+      await api('/api/ticktick/complete', {
+        method: 'POST',
+        body: JSON.stringify({ task_id, project_id }),
+      });
+      loadTickTick();
     }
 
     async function api(url, opts = {}) {
@@ -622,6 +858,14 @@
 
     refresh();
     loadVaultTree();
+    loadTickTick();
+    if (location.hash === '#ticktick') {
+      switchTab('ticktick');
+    } else if (location.hash === '#vault') {
+      switchTab('vault');
+    } else if (location.hash === '#arch') {
+      switchTab('arch');
+    }
   </script>
 </body>
 </html>

@@ -18,13 +18,15 @@ flowchart LR
     VS --> DB[(SQLite WAL + FTS5)]
     VS --> MD[Markdown Vault]
     VS --> GC[gcal_sync.py]
+    VS --> TT[ticktick.py]
     VS --> WX[weather.py]
     VS --> TR[transit.py]
 ```
 
 ### Core Components
 * **[vertis.py](vertis.py) & `src/*.rs`** — Central personal OS runtime serving an HTTP dashboard, REST API (`/api/...`), Streamable HTTP MCP (`/mcp`), and Stdio MCP. Stores tasks, projects, active timers, overrun accountability logs, daily pillar/sleep check-ins, exercise ratings, scheduling experiments, calendar blocks, and pending retry messages in SQLite + FTS5-indexed Markdown notes.
-* **[zora_brain.py](zora_brain.py)** — Stateful tool-calling agent over `22` Verus/life tools with native `.ogg` voice note input (`inline_data`), connected-block calendar orchestration (`apply_schedule`), and an automatic multi-model Gemini cascade (`timeout=15s`, retrying across `404 / 408 / 429 / 5xx / TimeoutError`).
+* **[zora_brain.py](zora_brain.py)** — Stateful tool-calling agent over `27` Verus/life tools with native `.ogg` voice note input (`inline_data`), connected-block calendar orchestration (`apply_schedule` with non-blocking background Google Calendar sync), TickTick overdue triage, and an automatic multi-model Gemini cascade (`timeout=15s`, retrying across `404 / 408 / 429 / 5xx / TimeoutError`).
+* **[ticktick.py](ticktick.py)** — TickTick Open API v1 client + OAuth2 callback handler (`http://127.0.0.1:7331/#ticktick`). Fetches Inbox, active projects, and a configurable someday list (`Once Upon a Time`), groups tasks into `overdue`, `today`, `inbox`, `upcoming`, and `once_upon_a_time`, supports free-tier duration estimates (inline `[45m]` / `~1.5h` tags + Verus `ticktick_meta` overrides), and lets Zora reschedule overdue tasks with logged reasoning.
 * **[zora_telegram.py](zora_telegram.py)** — Non-blocking Telegram bot with live `"typing..."` heartbeats, persistent background message queue (`pending_messages`) so transient AI outages never drop messages, time-box overflow alerts, and offline fast slash commands (`/today`, `/plan`, `/weather`, `/stretch`, `/hurt`, `/rate`, `/go`, `/stop`, `/done`, `/check`, `/sleep`).
 * **[gcal_sync.py](gcal_sync.py)** — Parallelized Google Calendar reconciler (`ThreadPoolExecutor`) that keeps external non-Zora meetings untouched as busy slots, deduplicates/removes stale Zora-managed blocks, and updates/creates blocks across multiple calendars.
 * **[weather.py](weather.py)** — 5-source hyper-local micro-weather engine combining Aviation **METAR/TAF**, **ARSO** 10-minute automated stations (`5 cm` ground temp + `12 h` trace rain delta), **DWD ICON-D2** 2.2 km (`15 min` windows), **Open-Meteo**, **YR / MET Norway**, and live user ground-truth overrides (`report_weather`).

@@ -289,6 +289,14 @@ class Database:
                     created_at    TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS ticktick_meta (
+                    task_id       TEXT PRIMARY KEY,
+                    estimated_min INTEGER,
+                    pillar        TEXT,
+                    triage_reason TEXT NOT NULL DEFAULT '',
+                    updated_at    TEXT NOT NULL
+                );
+
                 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
                     path UNINDEXED,
                     title,
@@ -1216,6 +1224,52 @@ class Database:
             ).fetchone()
             return dict(updated)
 
+    def upsert_ticktick_meta(
+        self,
+        task_id: str,
+        estimated_min: int | None = None,
+        pillar: str | None = None,
+        triage_reason: str | None = None,
+    ) -> dict[str, Any]:
+        tid = str(task_id).strip()
+        if not tid:
+            raise ValueError("task_id cannot be empty")
+        now = utc_now_iso()
+        with self._lock:
+            existing = self.conn.execute(
+                "SELECT * FROM ticktick_meta WHERE task_id = ?", (tid,)
+            ).fetchone()
+            ex = dict(existing) if existing else {}
+            final_est = int(estimated_min) if estimated_min is not None else ex.get("estimated_min")
+            final_pillar = pillar if pillar is not None else ex.get("pillar")
+            final_reason = (
+                triage_reason.strip()
+                if triage_reason is not None and triage_reason.strip()
+                else ex.get("triage_reason", "")
+            )
+            self.conn.execute(
+                """
+                INSERT INTO ticktick_meta (task_id, estimated_min, pillar, triage_reason, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(task_id) DO UPDATE SET
+                  estimated_min = excluded.estimated_min,
+                  pillar = excluded.pillar,
+                  triage_reason = excluded.triage_reason,
+                  updated_at = excluded.updated_at
+                """,
+                (tid, final_est, final_pillar, final_reason, now),
+            )
+            self.conn.commit()
+            row = self.conn.execute(
+                "SELECT * FROM ticktick_meta WHERE task_id = ?", (tid,)
+            ).fetchone()
+            return dict(row)
+
+    def get_all_ticktick_meta(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM ticktick_meta").fetchall()
+            return {str(r["task_id"]): dict(r) for r in rows}
+
     def log_overrun_reason(self, time_log_id: int, reason: str) -> dict[str, Any]:
         with self._lock:
             row = self.conn.execute(
@@ -1797,6 +1851,70 @@ MCP_TOOLS = [
             },
         },
     },
+    {
+        "name": "ticktick_overview",
+        "description": "Fetch all active TickTick tasks grouped for day planning & overdue triage: overdue (from yesterday/earlier), today, upcoming, inbox, once_upon_a_time (someday/bored-only list), and other_backlog, with estimated durations and outdoor weather hints.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "ticktick_create_task",
+        "description": "Create a new task in TickTick (with optional due_date YYYY-MM-DD, time_hhmm, priority 0/1/3/5, project_id, and estimated_min stored in Verus).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["title"],
+            "properties": {
+                "title": {"type": "string"},
+                "project_id": {"type": "string"},
+                "content": {"type": "string"},
+                "due_date": {"type": "string", "description": "YYYY-MM-DD"},
+                "time_hhmm": {"type": "string", "description": "Optional HH:MM local time"},
+                "priority": {"type": "integer", "description": "TickTick priority: 0=none, 1=low, 3=medium, 5=high"},
+                "estimated_min": {"type": "integer", "description": "Duration estimate in minutes stored in Verus"},
+            },
+        },
+    },
+    {
+        "name": "ticktick_reschedule_task",
+        "description": "Move an overdue or scheduled TickTick task to a reasoned new_date (YYYY-MM-DD, e.g. today, tomorrow, or a drier day) and log the triage reasoning + duration estimate in Verus.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["task_id", "project_id", "new_date", "reason"],
+            "properties": {
+                "task_id": {"type": "string"},
+                "project_id": {"type": "string"},
+                "new_date": {"type": "string", "description": "Target YYYY-MM-DD"},
+                "time_hhmm": {"type": "string", "description": "Optional HH:MM local time"},
+                "reason": {"type": "string", "description": "Brief explanation of why this date makes sense (capacity, weather, priority)"},
+                "estimated_min": {"type": "integer"},
+            },
+        },
+    },
+    {
+        "name": "ticktick_complete_task",
+        "description": "Mark a TickTick task completed.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["task_id", "project_id"],
+            "properties": {
+                "task_id": {"type": "string"},
+                "project_id": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "ticktick_set_duration",
+        "description": "Save a custom duration estimate (in minutes), pillar, or triage note in Verus for a TickTick Free-tier task.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["task_id", "estimated_min"],
+            "properties": {
+                "task_id": {"type": "string"},
+                "estimated_min": {"type": "integer"},
+                "pillar": {"type": "string"},
+                "triage_reason": {"type": "string"},
+            },
+        },
+    },
 ]
 
 
@@ -1909,6 +2027,52 @@ def dispatch_tool(db: Database, vault: Vault, name: str, args: dict[str, Any]) -
             ground_wet=args.get("ground_wet"),
             duration_minutes=int(args.get("duration_minutes") or 90),
             notes=args.get("notes", ""),
+        )
+    if name == "ticktick_overview":
+        import ticktick
+        data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+        return ticktick.get_triage_overview(data_dir=data_dir, db=db)
+    if name == "ticktick_create_task":
+        import ticktick
+        data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+        return ticktick.create_task(
+            data_dir=data_dir,
+            title=args["title"],
+            project_id=args.get("project_id"),
+            content=args.get("content", ""),
+            due_date=args.get("due_date"),
+            time_hhmm=args.get("time_hhmm"),
+            priority=int(args.get("priority") or 0),
+            estimated_min=args.get("estimated_min"),
+            db=db,
+        )
+    if name == "ticktick_reschedule_task":
+        import ticktick
+        data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+        return ticktick.reschedule_task(
+            data_dir=data_dir,
+            task_id=args["task_id"],
+            project_id=args["project_id"],
+            new_date=args["new_date"],
+            time_hhmm=args.get("time_hhmm"),
+            reason=args.get("reason", ""),
+            estimated_min=args.get("estimated_min"),
+            db=db,
+        )
+    if name == "ticktick_complete_task":
+        import ticktick
+        data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+        return ticktick.complete_task(
+            data_dir=data_dir,
+            task_id=args["task_id"],
+            project_id=args["project_id"],
+        )
+    if name == "ticktick_set_duration":
+        return db.upsert_ticktick_meta(
+            task_id=args["task_id"],
+            estimated_min=int(args["estimated_min"]),
+            pillar=args.get("pillar"),
+            triage_reason=args.get("triage_reason"),
         )
     raise ValueError(f"Unknown tool: {name}")
 
@@ -2092,6 +2256,51 @@ def make_handler(db: Database, vault: Vault, index_html: str):
                     )
                 if path == "/api/blocks":
                     return self._send_json(200, db.get_calendar_blocks(qs.get("date", [None])[0]))
+                if path == "/api/ticktick/status":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    return self._send_json(200, ticktick.status_summary(data_dir))
+                if path == "/api/ticktick/tasks":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    return self._send_json(200, ticktick.get_triage_overview(data_dir=data_dir, db=db))
+                if path == "/ticktick/connect":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    host_hdr = self.headers.get("Host") or "127.0.0.1:7331"
+                    redir = f"http://{host_hdr}/ticktick/callback"
+                    auth_url = ticktick.build_authorize_url(data_dir=data_dir, redirect_uri=redir)
+                    self.send_response(302)
+                    self.send_header("Location", auth_url)
+                    self.end_headers()
+                    return
+                if path == "/ticktick/callback":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    code = qs.get("code", [""])[0]
+                    state_tok = qs.get("state", [None])[0]
+                    err = qs.get("error", [""])[0]
+                    if err or not code:
+                        html = f"<html><body style='background:#0b0e14;color:#fca5a5;font-family:sans-serif;padding:40px;'><h2>TickTick Login Failed</h2><p>{err or 'Missing authorization code.'}</p><p><a href='/#ticktick' style='color:#fb923c;'>Return to Vertis</a></p></body></html>"
+                    else:
+                        host_hdr = self.headers.get("Host") or "127.0.0.1:7331"
+                        redir = f"http://{host_hdr}/ticktick/callback"
+                        ticktick.exchange_code(data_dir=data_dir, code=code, state=state_tok, redirect_uri=redir)
+                        html = (
+                            "<html><head><meta http-equiv='refresh' content='2;url=/#ticktick'></head>"
+                            "<body style='background:#0b0e14;color:#86efac;font-family:sans-serif;padding:40px;'>"
+                            "<h2>TickTick Connected to Vertis &amp; Zora!</h2>"
+                            "<p>Your tasks, overdue triage, Inbox, and Once Upon a Time list are now live. Redirecting back to dashboard...</p>"
+                            "<p><a href='/#ticktick' style='color:#fb923c;'>Open TickTick Dashboard now</a></p>"
+                            "</body></html>"
+                        )
+                    payload_b = html.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(payload_b)))
+                    self.end_headers()
+                    self.wfile.write(payload_b)
+                    return
                 if path == "/api/notes/search":
                     q = qs.get("q", [""])[0]
                     limit = int(qs.get("limit", ["15"])[0])
@@ -2175,6 +2384,70 @@ def make_handler(db: Database, vault: Vault, index_html: str):
                             status=body.get("status"),
                             pillar=body.get("pillar"),
                             summary=body.get("summary"),
+                        ),
+                    )
+                if path == "/api/ticktick/config":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    patch = {
+                        k: body[k].strip()
+                        for k in ("client_id", "client_secret", "access_token", "redirect_uri", "someday_list")
+                        if isinstance(body.get(k), str) and body[k].strip()
+                    }
+                    ticktick.save_config(data_dir, patch)
+                    return self._send_json(200, ticktick.status_summary(data_dir))
+                if path == "/api/ticktick/tasks":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    return self._send_json(
+                        201,
+                        ticktick.create_task(
+                            data_dir=data_dir,
+                            title=body["title"],
+                            project_id=body.get("project_id"),
+                            content=body.get("content", ""),
+                            due_date=body.get("due_date"),
+                            time_hhmm=body.get("time_hhmm"),
+                            priority=int(body.get("priority") or 0),
+                            estimated_min=body.get("estimated_min"),
+                            db=db,
+                        ),
+                    )
+                if path == "/api/ticktick/reschedule":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    return self._send_json(
+                        200,
+                        ticktick.reschedule_task(
+                            data_dir=data_dir,
+                            task_id=body["task_id"],
+                            project_id=body["project_id"],
+                            new_date=body["new_date"],
+                            time_hhmm=body.get("time_hhmm"),
+                            reason=body.get("reason", ""),
+                            estimated_min=body.get("estimated_min"),
+                            db=db,
+                        ),
+                    )
+                if path == "/api/ticktick/complete":
+                    import ticktick
+                    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+                    return self._send_json(
+                        200,
+                        ticktick.complete_task(
+                            data_dir=data_dir,
+                            task_id=body["task_id"],
+                            project_id=body["project_id"],
+                        ),
+                    )
+                if path == "/api/ticktick/duration":
+                    return self._send_json(
+                        200,
+                        db.upsert_ticktick_meta(
+                            task_id=body["task_id"],
+                            estimated_min=int(body["estimated_min"]),
+                            pillar=body.get("pillar"),
+                            triage_reason=body.get("triage_reason"),
                         ),
                     )
                 if path == "/mcp":

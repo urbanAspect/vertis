@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import gcal_sync
+import ticktick
 import vertis
 import weather
 import zora_brain
@@ -301,7 +302,21 @@ class TelegramBot:
             lines.append("⏱ Clock is idle. Pick #1 and move.")
 
         open_tasks = [t for t in snap["tasks"] if t["status"] != "done"]
-        lines.append("\nPriorities:")
+        if ticktick.is_connected(ROOT / "data"):
+            try:
+                tt = ticktick.get_triage_overview(data_dir=ROOT / "data", db=self.db)
+                sm = tt.get("summary") or {}
+                lines.append(
+                    f"\nTickTick: {sm.get('overdue_count', 0)} overdue · {sm.get('today_count', 0)} today · "
+                    f"{sm.get('inbox_count', 0)} inbox · {sm.get('once_upon_a_time_count', 0)} Once Upon a Time"
+                )
+                for x in (tt.get("overdue") or [])[:4]:
+                    lines.append(f"  [OVERDUE {x.get('due_date')}] {x['title']} (~{x['duration_min']}m)")
+                for x in (tt.get("today") or [])[:5]:
+                    lines.append(f"  [TODAY] {x['title']} (~{x['duration_min']}m)")
+            except Exception:
+                pass
+        lines.append("\nLocal Priorities:")
         for t in open_tasks[:6]:
             box = f" [{t['time_budget_min']}m]" if t.get("time_budget_min") else ""
             pil = f" ({t['pillar']})" if t.get("pillar") else ""
@@ -312,7 +327,7 @@ class TelegramBot:
         sleep_h = snap["checkin"].get("sleep_hours")
         sleep_str = f"{sleep_h}h" if sleep_h is not None else "missing"
         lines.append(f"\nPillars: {', '.join(hit) if hit else 'none yet'} | Sleep: {sleep_str}")
-        lines.append("Commands: /morning · /plan · /stretch · /hurt <area> · /rate <id> <1-5> · /go <id> · /stop [reason] · /done <id> · /check")
+        lines.append("Commands: /morning · /triage · /plan · /stretch · /hurt <area> · /rate <id> <1-5> · /go <id> · /stop [reason] · /done <id> · /check")
         return "\n".join(lines)
 
     def handle_text(self, chat_id: str, text: str) -> None:
@@ -340,6 +355,23 @@ class TelegramBot:
             )
             return
 
+        if lower in ("/triage", "/tt", "/ticktick"):
+            if not ticktick.is_connected(ROOT / "data"):
+                self.send(
+                    chat_id,
+                    "TickTick isn't connected yet. Open http://127.0.0.1:7331/#ticktick on your laptop to authorize it.",
+                )
+                return
+            self._run_ai_turn(
+                chat_id,
+                text=(
+                    "Run a full TickTick morning triage and day plan right now: "
+                    "check every overdue task against today's workload and live weather, move each overdue task to today or a better later day in TickTick with a clear reason, "
+                    "then plan my day around today's tasks (pulling from Inbox if light, and only touching Once Upon a Time if I'm genuinely empty) and call apply_schedule."
+                ),
+            )
+            return
+
         if lower == "/morning":
             wk = WORKOUT_BY_WEEKDAY[datetime.now().weekday()]
             self.send(
@@ -347,9 +379,19 @@ class TelegramBot:
                 f"Good morning. Stop checking feeds and look at the day.\n\n"
                 f"{fetch_maribor_weather(db=self.db)}\n\n"
                 f"{self.format_stretch()}\n\n"
-                f"Today's Body Plan:\n{wk}\n\n"
-                f"Run `/plan` when you want the time-blocked calendar sequence.",
+                f"Today's Body Plan:\n{wk}",
             )
+            if ticktick.is_connected(ROOT / "data"):
+                self._run_ai_turn(
+                    chat_id,
+                    text=(
+                        "Morning TickTick check: inspect overdue tasks from yesterday/earlier, reason through whether each fits today (checking remaining time, today's TickTick tasks, and live weather), "
+                        "reschedule them in TickTick with clear reasons, and build today's connected-block schedule via apply_schedule. "
+                        "If today is empty, pull from Inbox; only mention Once Upon a Time if I'm truly free."
+                    ),
+                )
+            else:
+                self.send(chat_id, "Run `/plan` when you want the time-blocked calendar sequence (or connect TickTick at http://127.0.0.1:7331/#ticktick).")
             return
 
         if lower in ("/plan", "/reschedule"):

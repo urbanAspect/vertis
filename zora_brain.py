@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import gcal_sync
+import ticktick
 import vertis
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -73,17 +75,52 @@ def build_system_context(
         else None
     )
 
+    data_dir = None if str(db.db_path) == ":memory:" else db.db_path.parent
+    tt_block = "TickTick: NOT CONNECTED YET (prompt user to connect at http://127.0.0.1:7331/#ticktick if they ask about TickTick)"
+    if ticktick.is_connected(data_dir):
+        try:
+            tt = ticktick.get_triage_overview(data_dir=data_dir, db=db)
+
+            def _compact_tt(items: list[dict[str, Any]], cap: int = 12) -> list[dict[str, Any]]:
+                return [
+                    {
+                        "id": x["id"],
+                        "project_id": x["project_id"],
+                        "list": x["list_name"],
+                        "title": x["title"],
+                        "due": x.get("due_date"),
+                        "days_overdue": x.get("days_overdue"),
+                        "prio": x["priority_label"],
+                        "est_min": x["duration_min"],
+                        "outdoor": x["outdoor_hint"],
+                    }
+                    for x in items[:cap]
+                ]
+
+            tt_payload = {
+                "summary": tt.get("summary"),
+                "overdue": _compact_tt(tt.get("overdue") or [], 15),
+                "today": _compact_tt(tt.get("today") or [], 15),
+                "inbox": _compact_tt(tt.get("inbox") or [], 12),
+                "other_backlog": _compact_tt(tt.get("other_backlog") or [], 8),
+                "once_upon_a_time_BORED_ONLY": _compact_tt(tt.get("once_upon_a_time") or [], 10),
+            }
+            tt_block = f"TickTick LIVE Task Storage (PRIMARY): {json.dumps(tt_payload)}"
+        except Exception as e:
+            tt_block = f"TickTick: connected but fetch failed right now ({e})"
+
     parts.append(
         "=== LIVE STATE ===\n"
         f"Current local time: {now_str}\n"
         f"Weather: {weather_summary}\n"
+        f"{tt_block}\n"
         f"Accountability check: {acc['zora_callout']}\n"
         f"Workout slot experiments: {json.dumps(exp['summary'])}\n"
         f"Today check-in: {json.dumps(snap['checkin'])}\n"
         f"Active timer (LOCAL time): {json.dumps(act_summary)}\n"
         f"Projects: {json.dumps([{'slug': p['slug'], 'name': p['name'], 'pillar': p['pillar']} for p in projects])}\n"
         f"Vault Markdown Files: {json.dumps(vault_files)}\n"
-        f"Open & Today Tasks: {json.dumps([{'id': t['id'], 'title': t['title'], 'status': t['status'], 'priority': t['priority'], 'pillar': t['pillar'], 'budget_min': t['time_budget_min'], 'notes': t['notes']} for t in snap['tasks']])}\n"
+        f"Local Verus Tasks: {json.dumps([{'id': t['id'], 'title': t['title'], 'status': t['status'], 'priority': t['priority'], 'pillar': t['pillar'], 'budget_min': t['time_budget_min'], 'notes': t['notes']} for t in snap['tasks']])}\n"
         f"Current Scheduled Calendar Blocks: {json.dumps([{'start': b['start_hhmm'], 'end': b['end_hhmm'], 'cal': b['calendar_name'], 'title': b['title']} for b in cal_blocks])}\n"
         f"Default Morning Stretch Pool IDs: {json.dumps([{'id': e['id'], 'name': e['name'], 'area': e['target_area']} for e in stretch['exercises']])}"
     )
@@ -91,13 +128,17 @@ def build_system_context(
     parts.append(
         "=== SCHEDULING & BEHAVIOR INSTRUCTIONS ===\n"
         "1. You ARE Zora (Donna Paulsen from Suits): razor-sharp, concise (2-6 short lines), zero AI fluff, immune to stalling.\n"
-        "2. Think in CONNECTED BLOCKS, not rigid fragmented 15-min slices. Group related small tasks or pair deep work blocks naturally (e.g., research + drafting together; workout + post-workout lunch; outdoor run strictly in daylight before sunset on dry days; indoor strength anytime).\n"
-        "3. Whenever the user finishes something early, runs long, changes plans, or asks to schedule/adjust the day, ALWAYS call `apply_schedule` with blocks starting FROM RIGHT NOW forward cleanly (never stretch past timestamps backwards into multi-hour blocks), routing each block to `Personal` (workouts/stretches/meals), `Delo` (work/money/outreach), or `Aktivnosti` (reading/knowledge).\n"
-        "4. Never give outfit recommendations or suggest intermittent fasting.\n"
-        "5. If the user reports pain/soreness or rates an exercise poorly, call `rate_exercise` or `get_morning_stretch(sore_area=...)` immediately.\n"
-        "6. Whenever the user plans leaving the house or commuting, ALWAYS call `lookup_transit` for real Slovenske železnice / Arriva / Marprom departures and factor the calibrated travel time + prep buffer into `apply_schedule`.\n"
-        "7. Weather comes fused from airport METAR/TAF, ARSO 10-min station, DWD ICON-D2 15-min, and YR. Call `get_weather(place='home'|'feri')` when asked for live conditions or 2h dry windows; if the user tells you it is actually drizzling, wet, or dried up outside right now, IMMEDIATELY call `report_weather` so Verus updates ground truth and reschedules runs/indoor strength.\n"
-        "8. You also have `search_knowledge` and `read_note` if you need project or roadmap details stored in the vault."
+        "2. TICKTICK IS PRIMARY TASK STORAGE WHEN CONNECTED: Always inspect TickTick tasks first (`overdue`, `today`, `inbox`, `other_backlog`, `once_upon_a_time`).\n"
+        "   - OVERDUE TRIAGE (MANDATORY REASONING): Whenever overdue tasks exist from yesterday or earlier, evaluate EVERY overdue task against (a) today's remaining free hours, (b) tasks already scheduled for today, (c) priority/urgency, and (d) live weather (`outdoor: true` tasks shouldn't be forced into rain or after sunset). Decide for each whether to move it to TODAY, TOMORROW, or a better later date, CALL `ticktick_reschedule_task(task_id, project_id, new_date, reason=...)` to actually update TickTick, and briefly tell Urban what you moved and why.\n"
+        "   - DAY PLANNING PRIORITY ORDER: (1) Build today's schedule around tasks already due TODAY + promoted overdue tasks. (2) If today is empty or light, pull actionable tasks from `inbox` (or `other_backlog`). (3) ONLY pull from `once_upon_a_time` when Urban truly has nothing else to do and dedicated spare time to invest in a meaningful someday project — never spam it onto a busy day.\n"
+        "   - FREE-TIER DURATION WORKAROUND: TickTick Free has no native duration field. Use `est_min` (parsed from inline tags like `[45m]` / `~1.5h` or saved Verus overrides), and whenever Urban clarifies how long a TickTick task takes, call `ticktick_set_duration` to save it.\n"
+        "3. Think in CONNECTED BLOCKS, not rigid fragmented 15-min slices. Group related small tasks or pair deep work blocks naturally (e.g., research + drafting together; workout + post-workout lunch; outdoor run strictly in daylight before sunset on dry days; indoor strength anytime).\n"
+        "4. Whenever the user finishes something early, runs long, changes plans, or asks to schedule/adjust the day, ALWAYS call `apply_schedule` with blocks starting FROM RIGHT NOW forward cleanly (never stretch past timestamps backwards into multi-hour blocks), routing each block to `Personal` (workouts/stretches/meals), `Delo` (work/money/outreach), or `Aktivnosti` (reading/knowledge).\n"
+        "5. Never give outfit recommendations or suggest intermittent fasting.\n"
+        "6. If the user reports pain/soreness or rates an exercise poorly, call `rate_exercise` or `get_morning_stretch(sore_area=...)` immediately.\n"
+        "7. Whenever the user plans leaving the house or commuting, ALWAYS call `lookup_transit` for real Slovenske železnice / Arriva / Marprom departures and factor the calibrated travel time + prep buffer into `apply_schedule`.\n"
+        "8. Weather comes fused from airport METAR/TAF, ARSO 10-min station, DWD ICON-D2 15-min, and YR. Call `get_weather(place='home'|'feri')` when asked for live conditions or 2h dry windows; if the user tells you it is actually drizzling, wet, or dried up outside right now, IMMEDIATELY call `report_weather` so Verus updates ground truth and reschedules runs/indoor strength.\n"
+        "9. You also have `search_knowledge` and `read_note` if you need project or roadmap details stored in the vault."
     )
     return "\n\n".join(parts)
 
@@ -173,7 +214,19 @@ def _execute_brain_tool(
     args: dict[str, Any],
 ) -> Any:
     if name == "apply_schedule":
-        return gcal_sync.apply_ai_schedule(db, args.get("blocks", []))
+        raw_blocks = args.get("blocks", [])
+        # Save immediately to SQLite so Zora replies without waiting 5-15s on Google Calendar CLI
+        res = gcal_sync.apply_ai_schedule(db, raw_blocks, sync_gcal=False)
+        if gcal_sync.has_gcalendar():
+            def _bg_sync() -> None:
+                try:
+                    gcal_sync.apply_ai_schedule(db, raw_blocks, date_str=res["date"], sync_gcal=True)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_bg_sync, daemon=True).start()
+            res["gcal_sync"] = "background_queued"
+        return res
     return vertis.dispatch_tool(db, vault, name, args)
 
 

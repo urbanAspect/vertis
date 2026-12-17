@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import gcal_sync
+import ticktick
 import transit
 import vertis
 import weather
@@ -796,6 +797,186 @@ class VertisTests(unittest.TestCase):
         self.assertFalse(any("functionResponse" in p or "functionCall" in p for p in sent_parts))
         saved_parts = [p for turn in next_hist for p in turn.get("parts", [])]
         self.assertFalse(any("functionResponse" in p or "functionCall" in p for p in saved_parts))
+
+    def test_ticktick_duration_parsing_and_verus_override(self):
+        self.assertEqual(ticktick.parse_inline_duration("Write proposal [45m]"), 45)
+        self.assertEqual(ticktick.parse_inline_duration("Deep build ~1.5h"), 90)
+        self.assertEqual(ticktick.parse_inline_duration("Call mom", "dur:15m quick"), 15)
+        self.assertEqual(ticktick.estimate_duration("Write proposal [45m]"), (45, "tag"))
+        self.assertEqual(ticktick.estimate_duration("Email professor"), (15, "estimated"))
+        self.assertEqual(ticktick.estimate_duration("Build dashboard"), (45, "estimated"))
+        self.assertEqual(ticktick.estimate_duration("Ambiguous item", verus_override_min=70), (70, "verus_override"))
+
+        saved = self.db.upsert_ticktick_meta("tt-1", estimated_min=55, pillar="money", triage_reason="Fits morning gap")
+        self.assertEqual(saved["estimated_min"], 55)
+        self.assertEqual(saved["triage_reason"], "Fits morning gap")
+        all_meta = self.db.get_all_ticktick_meta()
+        self.assertEqual(all_meta["tt-1"]["estimated_min"], 55)
+
+    def test_ticktick_oauth_triage_buckets_reschedule_and_zora_context(self):
+        data_dir = self.root / "data"
+        ticktick.save_config(
+            data_dir,
+            {
+                "client_id": "cid-123",
+                "client_secret": "sec-456",
+                "redirect_uri": "http://127.0.0.1:7331/ticktick/callback",
+                "someday_list": "Once Upon a Time",
+            },
+        )
+        auth_url = ticktick.build_authorize_url(data_dir)
+        self.assertIn("https://ticktick.com/oauth/authorize?", auth_url)
+        self.assertIn("client_id=cid-123", auth_url)
+
+        saved_state = ticktick.load_config(data_dir)["oauth_state"]
+        tok_status = ticktick.exchange_code(
+            data_dir,
+            code="auth-code-xyz",
+            state=saved_state,
+            http_req=lambda method, url, headers, body=None: {
+                "access_token": "tt-access-token-test",
+                "refresh_token": "tt-refresh-test",
+                "expires_in": 3600,
+            },
+        )
+        self.assertTrue(tok_status["connected"])
+
+        posted_updates = []
+
+        def fake_tt_http(method, url, headers, body=None):
+            if method == "GET" and url.endswith("/project"):
+                return [
+                    {"id": "proj-work", "name": "Work", "closed": False},
+                    {"id": "proj-someday", "name": "Once Upon a Time", "closed": False},
+                ]
+            if method == "GET" and url.endswith("/project/inbox/data"):
+                return {
+                    "tasks": [
+                        {
+                            "id": "t-inbox-1",
+                            "projectId": "inbox123",
+                            "title": "Email professor about lab",
+                            "priority": 3,
+                            "status": 0,
+                        }
+                    ]
+                }
+            if method == "GET" and url.endswith("/project/proj-work/data"):
+                return {
+                    "tasks": [
+                        {
+                            "id": "t-overdue-run",
+                            "projectId": "proj-work",
+                            "title": "Outdoor 5km run [40m]",
+                            "dueDate": "2026-12-16T00:00:00+0100",
+                            "priority": 5,
+                            "status": 0,
+                        },
+                        {
+                            "id": "t-today-1",
+                            "projectId": "proj-work",
+                            "title": "Finish client invoice",
+                            "dueDate": "2026-12-17T00:00:00+0100",
+                            "priority": 5,
+                            "status": 0,
+                        },
+                        {
+                            "id": "t-done-skip",
+                            "projectId": "proj-work",
+                            "title": "Already finished",
+                            "dueDate": "2026-12-17T00:00:00+0100",
+                            "priority": 1,
+                            "status": 2,
+                        },
+                    ]
+                }
+            if method == "GET" and url.endswith("/project/proj-someday/data"):
+                return {
+                    "tasks": [
+                        {
+                            "id": "t-someday-1",
+                            "projectId": "proj-someday",
+                            "title": "Build infinity canvas prototype ~2h",
+                            "priority": 1,
+                            "status": 0,
+                        }
+                    ]
+                }
+            if method == "GET" and url.endswith("/project/proj-work/task/t-overdue-run"):
+                return {
+                    "id": "t-overdue-run",
+                    "projectId": "proj-work",
+                    "title": "Outdoor 5km run [40m]",
+                    "content": "Easy pace",
+                    "priority": 5,
+                    "timeZone": "Europe/Ljubljana",
+                }
+            if method == "POST" and url.endswith("/task/t-overdue-run"):
+                payload = json.loads(body.decode("utf-8"))
+                posted_updates.append(payload)
+                return payload
+            raise AssertionError(f"Unexpected TickTick call: {method} {url}")
+
+        ov = ticktick.get_triage_overview(
+            data_dir=data_dir,
+            db=self.db,
+            today_str="2026-12-17",
+            http_req=fake_tt_http,
+        )
+        self.assertTrue(ov["connected"])
+        self.assertEqual([t["id"] for t in ov["overdue"]], ["t-overdue-run"])
+        self.assertEqual(ov["overdue"][0]["days_overdue"], 1)
+        self.assertEqual(ov["overdue"][0]["duration_min"], 40)
+        self.assertTrue(ov["overdue"][0]["outdoor_hint"])
+        self.assertEqual([t["id"] for t in ov["today"]], ["t-today-1"])
+        self.assertEqual([t["id"] for t in ov["inbox"]], ["t-inbox-1"])
+        self.assertEqual([t["id"] for t in ov["once_upon_a_time"]], ["t-someday-1"])
+        self.assertTrue(ov["once_upon_a_time"][0]["only_when_completely_free"])
+        self.assertEqual(ov["once_upon_a_time"][0]["duration_min"], 120)
+
+        # Reschedule overdue outdoor task to tomorrow due to rain + verify Verus meta persistence
+        moved = ticktick.reschedule_task(
+            data_dir=data_dir,
+            task_id="t-overdue-run",
+            project_id="proj-work",
+            new_date="2026-12-18",
+            reason="Wet/drizzling today and sunset passed; moved to tomorrow dry window",
+            estimated_min=45,
+            db=self.db,
+            http_req=fake_tt_http,
+        )
+        self.assertEqual(moved["moved_to"], "2026-12-18")
+        self.assertEqual(len(posted_updates), 1)
+        self.assertTrue(posted_updates[0]["dueDate"].startswith("2026-12-18T00:00:00"))
+        self.assertEqual(
+            self.db.get_all_ticktick_meta()["t-overdue-run"]["triage_reason"],
+            "Wet/drizzling today and sunset passed; moved to tomorrow dry window",
+        )
+
+        # Verify MCP dispatch & Zora system context injection
+        orig_http = ticktick._default_http
+        ticktick._default_http = fake_tt_http
+        try:
+            mcp_dur = vertis.handle_mcp(
+                self.db,
+                self.vault,
+                {
+                    "jsonrpc": "2.0",
+                    "id": 9,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "ticktick_set_duration",
+                        "arguments": {"task_id": "t-today-1", "estimated_min": 35},
+                    },
+                },
+            )
+            self.assertNotIn("error", mcp_dur)
+            ctx = zora_brain.build_system_context(self.db, self.vault, weather_summary="3°C drizzle")
+            self.assertIn("TickTick LIVE Task Storage (PRIMARY)", ctx)
+            self.assertIn("Finish client invoice", ctx)
+            self.assertIn("once_upon_a_time_BORED_ONLY", ctx)
+        finally:
+            ticktick._default_http = orig_http
 
 
 if __name__ == "__main__":
